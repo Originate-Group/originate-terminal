@@ -135,7 +135,10 @@ function App(): React.JSX.Element {
       }),
 
       window.api.onSwitchTab((index) => switchToTabByIndex(index)),
-      window.api.onOpenSettings(() => setSettingsOpen(true)),
+      window.api.onOpenSettings(() => {
+        const current = useAppStore.getState().settingsOpen
+        setSettingsOpen(!current)
+      }),
 
       // PTY exit events
       window.api.onPtyExit((tabId) => {

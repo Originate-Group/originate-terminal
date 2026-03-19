@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import originateLogo from '@/assets/originate-logo.png'
 
 export function Titlebar() {
+  const settingsOpen = useAppStore((s) => s.settingsOpen)
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   const helpPanelOpen = useAppStore((s) => s.helpPanelOpen)
   const setHelpPanelOpen = useAppStore((s) => s.setHelpPanelOpen)
@@ -36,8 +37,13 @@ export function Titlebar() {
           <Info className="size-3.5" />
         </button>
         <button
-          onClick={() => setSettingsOpen(true)}
-          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          onClick={() => setSettingsOpen(!settingsOpen)}
+          className={cn(
+            "p-1.5 rounded-md transition-colors",
+            settingsOpen
+              ? "text-accent-foreground bg-accent"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          )}
           title="Settings (Cmd+,)"
         >
           <Settings className="size-3.5" />
