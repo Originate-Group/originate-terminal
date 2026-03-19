@@ -83,6 +83,15 @@ function App(): React.JSX.Element {
     })
   }, [])
 
+  // First-launch detection: auto-open help panel for new users
+  useEffect(() => {
+    const hasLaunched = localStorage.getItem('has-launched-before')
+    if (!hasLaunched) {
+      localStorage.setItem('has-launched-before', 'true')
+      useAppStore.getState().setHelpPanelOpen(true)
+    }
+  }, [])
+
   // Periodic save: debounced on tab state changes
   useEffect(() => {
     let saveTimer: ReturnType<typeof setTimeout> | null = null
