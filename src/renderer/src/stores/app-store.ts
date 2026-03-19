@@ -63,6 +63,10 @@ interface AppState {
   settingsOpen: boolean
   setSettingsOpen: (open: boolean) => void
 
+  // Help panel
+  helpPanelOpen: boolean
+  setHelpPanelOpen: (open: boolean) => void
+
   // Notification settings
   notificationVolume: number
   notificationSound: SoundId
@@ -240,6 +244,10 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   // Settings
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+
+  // Help panel
+  helpPanelOpen: false,
+  setHelpPanelOpen: (open) => set({ helpPanelOpen: open }),
 
   // Notification settings (persisted to localStorage)
   notificationVolume: (() => {
