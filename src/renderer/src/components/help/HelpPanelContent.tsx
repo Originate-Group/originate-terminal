@@ -1,4 +1,5 @@
-import { BookOpen, Github, Globe, Star, ShieldCheck, ExternalLink, Terminal } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, Github, Globe, Star, ShieldCheck, ExternalLink, Terminal, Linkedin, Copy, Check } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface LinkItem {
@@ -13,7 +14,7 @@ const SECTIONS: { title: string; icon: React.ComponentType<{ className?: string 
     title: 'Resources',
     icon: BookOpen,
     items: [
-      { icon: Github, label: 'GitHub Repository', description: 'Source code & issues', url: 'https://github.com/weareoriginate/originate-terminal' },
+      { icon: Github, label: 'GitHub Repository', description: 'Source code & issues', url: 'https://github.com/Originate-Group/originate-terminal' },
       { icon: Globe, label: 'Originate', description: 'weareoriginate.com', url: 'https://weareoriginate.com' },
       { icon: Globe, label: 'Quick Links', description: 'links.weareoriginate.com', url: 'https://links.weareoriginate.com' },
     ]
@@ -22,14 +23,15 @@ const SECTIONS: { title: string; icon: React.ComponentType<{ className?: string 
     title: 'Feedback',
     icon: Star,
     items: [
-      { icon: Star, label: 'Leave a Review', description: 'Share your experience', url: 'https://links.weareoriginate.com' },
+      { icon: Star, label: 'Leave a Review', description: 'Star us on GitHub', url: 'https://github.com/Originate-Group/originate-terminal/stargazers' },
+      { icon: Linkedin, label: 'Connect on LinkedIn', description: 'Aaron Kennedy', url: 'https://www.linkedin.com/in/aaron-kennedy-167ab825/' },
     ]
   },
   {
     title: 'Tools',
     icon: ShieldCheck,
     items: [
-      { icon: ShieldCheck, label: 'Audit Tool', description: 'Security & compliance checks', url: 'https://links.weareoriginate.com' },
+      { icon: ShieldCheck, label: 'Audit Tool', description: 'audit.weareoriginate.com', url: 'https://audit.weareoriginate.com' },
     ]
   }
 ]
@@ -46,6 +48,26 @@ function HelpLink({ icon: Icon, label, description, url }: LinkItem) {
         {description && <div className="text-xs text-muted-foreground">{description}</div>}
       </div>
       <ExternalLink className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+    </button>
+  )
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  return (
+    <button
+      onClick={handleCopy}
+      className="shrink-0 p-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+      title="Copy to clipboard"
+    >
+      {copied ? <Check className="size-3 text-accent" /> : <Copy className="size-3" />}
     </button>
   )
 }
@@ -71,15 +93,21 @@ function SetupSection() {
           </li>
           <li>
             Open your terminal and run:
-            <code className="block mt-1 font-mono text-xs text-accent bg-muted/50 px-2 py-1 rounded">
-              npm install -g @anthropic-ai/claude-code
-            </code>
+            <div className="flex items-center gap-1 mt-1 bg-muted/50 rounded">
+              <code className="flex-1 font-mono text-xs text-accent px-2 py-1">
+                npm install -g @anthropic-ai/claude-code
+              </code>
+              <CopyButton text="npm install -g @anthropic-ai/claude-code" />
+            </div>
           </li>
           <li>
             Launch Claude Code in any project:
-            <code className="block mt-1 font-mono text-xs text-accent bg-muted/50 px-2 py-1 rounded">
-              claude
-            </code>
+            <div className="flex items-center gap-1 mt-1 bg-muted/50 rounded">
+              <code className="flex-1 font-mono text-xs text-accent px-2 py-1">
+                claude
+              </code>
+              <CopyButton text="claude" />
+            </div>
           </li>
           <li>
             Follow the authentication prompt to connect your Anthropic account

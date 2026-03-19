@@ -13,7 +13,7 @@ export function HelpPanel() {
       {/* Backdrop */}
       <div
         className={cn(
-          "fixed inset-0 z-40 transition-opacity duration-200",
+          "fixed inset-0 z-40 bg-black/50 transition-opacity duration-200",
           helpPanelOpen ? "opacity-100" : "opacity-0 pointer-events-none"
         )}
         style={{ top: '2.5rem' }}
