@@ -67,6 +67,10 @@ interface AppState {
   helpPanelOpen: boolean
   setHelpPanelOpen: (open: boolean) => void
 
+  // Sidebar hidden files toggle
+  showHiddenFiles: boolean
+  toggleHiddenFiles: () => void
+
   // Notification settings
   notificationVolume: number
   notificationSound: SoundId
@@ -248,6 +252,10 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   // Help panel
   helpPanelOpen: false,
   setHelpPanelOpen: (open) => set({ helpPanelOpen: open }),
+
+  // Sidebar hidden files toggle
+  showHiddenFiles: false,
+  toggleHiddenFiles: () => set((state) => ({ showHiddenFiles: !state.showHiddenFiles })),
 
   // Notification settings (persisted to localStorage)
   notificationVolume: (() => {
