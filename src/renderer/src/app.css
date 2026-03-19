@@ -1,0 +1,138 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Self-hosted fonts */
+@font-face {
+  font-family: 'Outfit';
+  src: url('./assets/fonts/Outfit-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./assets/fonts/JetBrainsMono-Variable.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* Originate design tokens */
+:root {
+  /* Core palette */
+  --background: #0e0e10;
+  --foreground: #e4e4e7;
+  --accent: #c6eb52;
+  --accent-foreground: #0e0e10;
+  --muted: #1c1c20;
+  --muted-foreground: #71717a;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #c6eb52;
+
+  /* Component tokens */
+  --card: #141416;
+  --card-foreground: #e4e4e7;
+  --popover: #141416;
+  --popover-foreground: #e4e4e7;
+  --primary: #c6eb52;
+  --primary-foreground: #0e0e10;
+  --secondary: #1c1c20;
+  --secondary-foreground: #e4e4e7;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+
+  /* Sidebar tokens (for left sidebar) */
+  --sidebar: #111113;
+  --sidebar-foreground: #e4e4e7;
+  --sidebar-border: #27272a;
+  --sidebar-accent: #1c1c20;
+  --sidebar-accent-foreground: #c6eb52;
+
+  /* Radius */
+  --radius: 0.5rem;
+}
+
+/* Map CSS variables to Tailwind theme via @theme inline */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
+  --font-display: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Base styles */
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-display);
+  overflow: hidden; /* Prevent body scroll -- app manages its own scrolling */
+}
+
+/* Utility: hide scrollbar */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tab activity glow: lime background pulse for completed background tabs */
+.tab-activity-glow {
+  background-color: var(--accent);
+  animation: tab-pulse 2s ease-in-out infinite;
+}
+
+@keyframes tab-pulse {
+  0%, 100% { background-color: var(--accent); }
+  50% { background-color: color-mix(in srgb, var(--accent) 70%, var(--background)); }
+}
+
+/* xterm: inset padding so FitAddon accounts for it in row calculation */
+.xterm {
+  padding: 4px 0 0 4px;
+}
+
+/* xterm scrollbar: thin, dark grey, unobtrusive */
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 6px;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background: #333338;
+  border-radius: 3px;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: #444449;
+}

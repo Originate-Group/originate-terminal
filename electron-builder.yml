@@ -1,0 +1,47 @@
+appId: com.originate.terminal
+productName: Originate Terminal
+directories:
+  buildResources: build
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+asarUnpack:
+  - resources/**
+mac:
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+  entitlementsInherit: build/entitlements.mac.plist
+  identity: null
+  notarize: false
+  target:
+    - dmg
+    - zip
+dmg:
+  background: build/background.png
+  iconSize: 80
+  iconTextSize: 12
+  sign: false
+  window:
+    x: 400
+    y: 400
+    width: 540
+    height: 380
+  contents:
+    - x: 140
+      y: 190
+      type: file
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications
+  artifactName: ${name}-${version}.${ext}
+npmRebuild: false
+publish:
+  provider: github
+  owner: Originate-Group
+  repo: originate-terminal
+  releaseType: draft

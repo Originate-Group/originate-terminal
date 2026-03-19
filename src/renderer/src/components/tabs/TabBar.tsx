@@ -1,0 +1,229 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { X, Plus, Volume2, Check } from 'lucide-react'
+import { useAppStore } from '@/stores/app-store'
+import { playNotificationSound, SOUND_OPTIONS } from '@/lib/notification-sound'
+import type { SoundId } from '@/lib/notification-sound'
+import { disposeTerminal } from '@/components/terminal/TerminalPanel'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+
+export function confirmAndCloseTab(tabId: string): void {
+  const tab = useAppStore.getState().tabs.find((t) => t.id === tabId)
+  if (!tab) return
+  // If the tab has no terminal, close immediately
+  if (!tab.cwd) {
+    useAppStore.getState().closeTab(tabId)
+    return
+  }
+  // Otherwise the caller should show the confirmation dialog
+  // This is handled via state in the TabBar component
+}
+
+function doCloseTab(tabId: string): void {
+  window.api.ptyKill(tabId)
+  disposeTerminal(tabId)
+  useAppStore.getState().closeTab(tabId)
+}
+
+export function TabBar() {
+  const tabs = useAppStore((s) => s.tabs)
+  const activeTabId = useAppStore((s) => s.activeTabId)
+  const addTab = useAppStore((s) => s.addTab)
+  const setActiveTab = useAppStore((s) => s.setActiveTab)
+  const notificationVolume = useAppStore((s) => s.notificationVolume)
+  const notificationSound = useAppStore((s) => s.notificationSound)
+  const setTabNotificationSound = useAppStore((s) => s.setTabNotificationSound)
+  const [closingTabId, setClosingTabId] = useState<string | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
+  const contextMenuRef = useRef<HTMLDivElement>(null)
+
+  // Close context menu on click outside or Escape
+  useEffect(() => {
+    if (!contextMenu) return
+    const handleClick = (e: MouseEvent) => {
+      if (contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
+        setContextMenu(null)
+      }
+    }
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null)
+    }
+    document.addEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [contextMenu])
+
+  const handleContextMenu = useCallback((e: React.MouseEvent, tabId: string) => {
+    e.preventDefault()
+    setContextMenu({ x: e.clientX, y: e.clientY, tabId })
+  }, [])
+
+  // Track which tabs we've already played sound for
+  const notifiedRef = useRef(new Set<string>())
+
+  // Play sound when a new tab gets activity
+  useEffect(() => {
+    for (const tab of tabs) {
+      if (tab.hasActivity && tab.id !== activeTabId && !notifiedRef.current.has(tab.id)) {
+        notifiedRef.current.add(tab.id)
+        const sound = tab.notificationSound ?? notificationSound
+        playNotificationSound(notificationVolume, sound as SoundId)
+      }
+      if (!tab.hasActivity) {
+        notifiedRef.current.delete(tab.id)
+      }
+    }
+  }, [tabs, activeTabId, notificationVolume, notificationSound])
+
+  const handleCloseTab = (id: string) => {
+    const tab = tabs.find((t) => t.id === id)
+    if (!tab) return
+    // If the tab has an active terminal, ask for confirmation
+    if (tab.cwd && !tab.ptyExited) {
+      setClosingTabId(id)
+      return
+    }
+    doCloseTab(id)
+  }
+
+  const closingTab = closingTabId ? tabs.find((t) => t.id === closingTabId) : null
+
+  return (
+    <>
+      <div
+        className="flex items-center h-9 bg-muted/50 border-b border-border overflow-x-auto scrollbar-hide"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId
+          return (
+            <button
+              key={tab.id}
+              className={`group relative flex items-center gap-1.5 px-4 py-1.5 text-sm shrink-0 transition-colors ${
+                isActive
+                  ? 'bg-background text-foreground border-b-2 border-accent'
+                  : tab.hasActivity
+                    ? 'text-accent-foreground border-b-2 border-accent tab-activity-glow'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50 border-b-2 border-muted-foreground/30'
+              }`}
+              onClick={() => setActiveTab(tab.id)}
+              onContextMenu={(e) => handleContextMenu(e, tab.id)}
+            >
+              {/* Tab status dot */}
+              {!isActive && tab.hasActivity && (
+                <span className="size-2 rounded-full bg-accent-foreground animate-pulse" />
+              )}
+              {!isActive && !tab.hasActivity && tab.isBusy && (
+                <span className="size-1.5 rounded-full bg-accent animate-pulse" />
+              )}
+              {!isActive && !tab.hasActivity && !tab.isBusy && (
+                <span className="size-1.5 rounded-full bg-muted-foreground/40" />
+              )}
+              <span className="truncate max-w-32">{tab.label}</span>
+              <span
+                className={`inline-flex items-center justify-center rounded-sm p-0.5 transition-opacity ${
+                  isActive
+                    ? 'opacity-60 hover:opacity-100 hover:bg-muted'
+                    : 'opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:bg-muted'
+                }`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleCloseTab(tab.id)
+                }}
+                role="button"
+                tabIndex={-1}
+              >
+                <X className="size-3" />
+              </span>
+            </button>
+          )
+        })}
+
+        {/* Add tab button */}
+        <button
+          className="flex items-center justify-center shrink-0 w-8 h-9 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+          onClick={() => addTab()}
+          title="New Tab (Cmd+T)"
+        >
+          <Plus className="size-4" />
+        </button>
+      </div>
+
+      {/* Sound picker context menu */}
+      {contextMenu && (() => {
+        const menuTab = tabs.find(t => t.id === contextMenu.tabId)
+        const currentSound = menuTab?.notificationSound ?? notificationSound
+        return (
+          <div
+            ref={contextMenuRef}
+            className="fixed z-50 min-w-48 rounded-md border border-border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+          >
+            <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+              <Volume2 className="size-3" />
+              Notification Sound — {menuTab?.label ?? 'Tab'}
+            </div>
+            <div className="h-px bg-border my-1" />
+            {SOUND_OPTIONS.map((sound) => (
+              <button
+                key={sound.id}
+                className="flex items-center gap-2 w-full rounded-sm px-2 py-1.5 text-sm hover:bg-muted/50 transition-colors"
+                onClick={() => {
+                  setTabNotificationSound(contextMenu.tabId, sound.id)
+                  playNotificationSound(notificationVolume, sound.id)
+                  setContextMenu(null)
+                }}
+              >
+                {currentSound === sound.id ? (
+                  <Check className="size-3 text-accent" />
+                ) : (
+                  <span className="size-3" />
+                )}
+                <span className="text-foreground">{sound.label}</span>
+                <span className="text-muted-foreground text-xs ml-auto">{sound.description}</span>
+              </button>
+            ))}
+          </div>
+        )
+      })()}
+
+      {/* Close tab confirmation dialog */}
+      <Dialog open={!!closingTabId} onOpenChange={(open) => { if (!open) setClosingTabId(null) }}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Close tab?</DialogTitle>
+            <DialogDescription>
+              {closingTab
+                ? `"${closingTab.label}" has a running terminal session. Closing will terminate the process.`
+                : 'This tab has a running terminal session.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClosingTabId(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (closingTabId) doCloseTab(closingTabId)
+                setClosingTabId(null)
+              }}
+            >
+              Close Tab
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
