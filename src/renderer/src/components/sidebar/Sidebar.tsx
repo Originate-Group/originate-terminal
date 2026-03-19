@@ -3,12 +3,15 @@ import {
   Folder,
   PanelLeftClose,
   FolderSync,
+  FolderPlus,
   Eye,
   EyeOff
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAppStore, DEFAULT_ROOT } from '@/stores/app-store'
 import { ClientDashboard } from './ClientDashboard'
 import { FolderItem, childrenCache, type TreeNode } from './FolderItem'
+import { InlineRenameInput } from './InlineRenameInput'
 
 const EMPTY_PATHS: string[] = []
 
@@ -35,6 +38,7 @@ export function Sidebar() {
   const [rootEntries, setRootEntries] = useState<TreeNode[]>([])
   const [newPaths, setNewPaths] = useState<Set<string>>(new Set())
   const newPathTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const [creatingFolderAtRoot, setCreatingFolderAtRoot] = useState(false)
 
   // Load root entries (folders only at root level)
   const loadRoot = useCallback(
@@ -246,6 +250,21 @@ export function Sidebar() {
     [activeTabId]
   )
 
+  const handleRootCreateComplete = useCallback(
+    async (name: string) => {
+      setCreatingFolderAtRoot(false)
+      const result = await window.api.createFolder(rootPath + '/' + name)
+      if (!result.success) {
+        toast.error(`Failed to create folder: ${result.error}`)
+      }
+    },
+    [rootPath]
+  )
+
+  const handleRootCreateCancel = useCallback(() => {
+    setCreatingFolderAtRoot(false)
+  }, [])
+
   return (
     <div className="w-60 h-full shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col overflow-hidden">
       {/* Root label with controls */}
@@ -268,6 +287,13 @@ export function Sidebar() {
           </button>
           <button
             className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
+            onClick={() => setCreatingFolderAtRoot(true)}
+            title="New folder"
+          >
+            <FolderPlus className="size-3.5" />
+          </button>
+          <button
+            className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
             onClick={handleChangeRoot}
             title="Change root folder"
           >
@@ -278,6 +304,14 @@ export function Sidebar() {
 
       {/* Folder tree */}
       <div className="flex-1 overflow-y-auto py-1.5 px-1 min-h-0">
+        {creatingFolderAtRoot && (
+          <InlineRenameInput
+            parentPath={rootPath}
+            depth={0}
+            onComplete={handleRootCreateComplete}
+            onCancel={handleRootCreateCancel}
+          />
+        )}
         {rootEntries.map((entry) => (
           <FolderItem
             key={entry.path}
