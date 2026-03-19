@@ -84,7 +84,7 @@ export function CommandPanel() {
   const toggleCommandPanel = useAppStore((s) => s.toggleCommandPanel)
 
   return (
-    <div className="w-56 shrink-0 bg-sidebar border-l border-sidebar-border flex flex-col overflow-hidden">
+    <div className="w-56 h-full shrink-0 bg-sidebar border-l border-sidebar-border flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-sidebar-border">
         <span className="text-xs font-medium text-sidebar-foreground">Skills</span>

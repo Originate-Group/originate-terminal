@@ -216,7 +216,7 @@ export function Sidebar() {
   )
 
   return (
-    <div className="w-60 shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col overflow-hidden">
+    <div className="w-60 h-full shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col overflow-hidden">
       {/* Root label with change button */}
       <div className="px-3 py-2.5 border-b border-sidebar-border">
         <div className="flex items-center gap-2">
