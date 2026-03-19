@@ -1,9 +1,12 @@
-import { Settings } from 'lucide-react'
+import { Settings, Info } from 'lucide-react'
 import { useAppStore } from '@/stores/app-store'
+import { cn } from '@/lib/utils'
 import originateLogo from '@/assets/originate-logo.png'
 
 export function Titlebar() {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
+  const helpPanelOpen = useAppStore((s) => s.helpPanelOpen)
+  const setHelpPanelOpen = useAppStore((s) => s.setHelpPanelOpen)
 
   return (
     <div
@@ -18,8 +21,20 @@ export function Titlebar() {
         <img src={originateLogo} alt="Originate" className="h-3.5 opacity-80" />
       </div>
 
-      {/* Right: settings button */}
-      <div className="ml-auto pr-3 flex items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+      {/* Right: help + settings buttons */}
+      <div className="ml-auto pr-3 flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <button
+          onClick={() => setHelpPanelOpen(!helpPanelOpen)}
+          className={cn(
+            "p-1.5 rounded-md transition-colors",
+            helpPanelOpen
+              ? "text-accent-foreground bg-accent"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+          )}
+          title="Help & Resources"
+        >
+          <Info className="size-3.5" />
+        </button>
         <button
           onClick={() => setSettingsOpen(true)}
           className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
