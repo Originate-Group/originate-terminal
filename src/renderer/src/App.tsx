@@ -136,8 +136,9 @@ function App(): React.JSX.Element {
 
       window.api.onSwitchTab((index) => switchToTabByIndex(index)),
       window.api.onOpenSettings(() => {
-        const current = useAppStore.getState().settingsOpen
-        setSettingsOpen(!current)
+        const state = useAppStore.getState()
+        if (!state.settingsOpen) state.setHelpPanelOpen(false)
+        setSettingsOpen(!state.settingsOpen)
       }),
 
       // PTY exit events

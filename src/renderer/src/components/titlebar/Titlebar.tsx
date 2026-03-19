@@ -25,7 +25,10 @@ export function Titlebar() {
       {/* Right: help + settings buttons */}
       <div className="ml-auto pr-3 flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
         <button
-          onClick={() => setHelpPanelOpen(!helpPanelOpen)}
+          onClick={() => {
+            if (!helpPanelOpen) setSettingsOpen(false)
+            setHelpPanelOpen(!helpPanelOpen)
+          }}
           className={cn(
             "p-1.5 rounded-md transition-colors",
             helpPanelOpen
@@ -37,7 +40,10 @@ export function Titlebar() {
           <Info className="size-3.5" />
         </button>
         <button
-          onClick={() => setSettingsOpen(!settingsOpen)}
+          onClick={() => {
+            if (!settingsOpen) setHelpPanelOpen(false)
+            setSettingsOpen(!settingsOpen)
+          }}
           className={cn(
             "p-1.5 rounded-md transition-colors",
             settingsOpen

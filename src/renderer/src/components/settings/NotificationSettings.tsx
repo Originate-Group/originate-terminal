@@ -3,7 +3,7 @@ import { useAppStore } from '@/stores/app-store'
 import { cn } from '@/lib/utils'
 import { SOUND_OPTIONS, playNotificationSound } from '@/lib/notification-sound'
 import type { SoundId } from '@/lib/notification-sound'
-import { ScrollArea } from '@/components/ui/scroll-area'
+
 
 export function NotificationSettings() {
   const settingsOpen = useAppStore((s) => s.settingsOpen)
@@ -50,7 +50,7 @@ export function NotificationSettings() {
         </div>
 
         {/* Body */}
-        <ScrollArea className="flex-1">
+        <div className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-6">
             {/* Volume slider */}
             <div className="space-y-3">
@@ -105,7 +105,7 @@ export function NotificationSettings() {
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
       </div>
     </>
   )

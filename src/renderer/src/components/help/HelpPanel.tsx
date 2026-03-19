@@ -41,7 +41,7 @@ export function HelpPanel() {
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-hidden flex flex-col">
+        <div className="flex-1 overflow-y-auto flex flex-col">
           <WelcomeHeader />
           <HelpPanelContent />
         </div>
