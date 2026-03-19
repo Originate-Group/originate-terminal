@@ -60,7 +60,8 @@ export interface ElectronAPI {
 
   // Filesystem
   listDirectory: (
-    dirPath: string
+    dirPath: string,
+    showHidden?: boolean
   ) => Promise<{ name: string; path: string; isDirectory: boolean }[]>
   hasPlanning: (dirPath: string) => Promise<boolean>
 
@@ -92,6 +93,15 @@ export interface ElectronAPI {
 
   // Shell
   openExternal: (url: string) => Promise<void>
+
+  // Sidebar watcher
+  sidebarWatch: (rootPath: string) => Promise<void>
+  sidebarUnwatch: () => Promise<void>
+  onSidebarFsEvent: (callback: (parentPaths: string[]) => void) => () => void
+
+  // Filesystem operations
+  createFolder: (folderPath: string) => Promise<{ success: boolean; error?: string }>
+  revealInFinder: (fullPath: string) => Promise<void>
 
   // Update checker
   onUpdateAvailable: (callback: (info: UpdateInfo) => void) => () => void

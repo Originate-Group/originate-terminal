@@ -136,6 +136,15 @@ body {
   background: transparent;
 }
 
+/* Sidebar: highlight flash for newly appeared items */
+@keyframes sidebar-item-flash {
+  0% { background-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  100% { background-color: transparent; }
+}
+.sidebar-item-new {
+  animation: sidebar-item-flash 1s ease-out;
+}
+
 /* xterm: inset padding so FitAddon accounts for it in row calculation */
 .xterm {
   padding: 4px 0 0 4px;

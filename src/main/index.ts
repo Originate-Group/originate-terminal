@@ -11,17 +11,19 @@ fixPath()
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { join } from 'path'
-import { readdir, stat } from 'fs/promises'
+import { mkdir, readdir, stat } from 'fs/promises'
 import { createMainWindow } from './window'
 import { createApplicationMenu } from './menu'
 import { checkClaudeCli } from './cli-check'
 import { PtyManager } from './pty-manager'
 import { StateWatcher } from './state-watcher'
+import { SidebarWatcher } from './sidebar-watcher'
 import { SessionStore } from './session-store'
 import { UpdateChecker } from './update-checker'
 
 let ptyManager: PtyManager | null = null
 let stateWatcher: StateWatcher | null = null
+let sidebarWatcher: SidebarWatcher | null = null
 let sessionStore: SessionStore | null = null
 let updateChecker: UpdateChecker | null = null
 let isQuitting = false
@@ -59,24 +61,41 @@ app.whenReady().then(async () => {
   // Register IPC handlers
   ipcMain.handle('cli:check', () => checkClaudeCli())
 
-  ipcMain.handle('fs:list-directory', async (_event, dirPath: string) => {
-    try {
-      const entries = await readdir(dirPath, { withFileTypes: true })
-      const results: { name: string; path: string; isDirectory: boolean }[] = []
-      for (const entry of entries) {
-        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
-        const fullPath = join(dirPath, entry.name)
-        const isDir = entry.isDirectory()
-        results.push({ name: entry.name, path: fullPath, isDirectory: isDir })
+  ipcMain.handle(
+    'fs:list-directory',
+    async (_event, dirPath: string, showHidden: boolean = false) => {
+      const ALWAYS_SKIP = new Set(['.DS_Store', 'Thumbs.db'])
+      const HIDDEN_NAMES = new Set([
+        'node_modules',
+        '__pycache__',
+        '.git',
+        '.next',
+        '.nuxt',
+        'dist',
+        'build',
+        '.cache'
+      ])
+      try {
+        const entries = await readdir(dirPath, { withFileTypes: true })
+        const results: { name: string; path: string; isDirectory: boolean }[] = []
+        for (const entry of entries) {
+          if (ALWAYS_SKIP.has(entry.name)) continue
+          if (!showHidden) {
+            if (entry.name.startsWith('.') || HIDDEN_NAMES.has(entry.name)) continue
+          }
+          const fullPath = join(dirPath, entry.name)
+          const isDir = entry.isDirectory()
+          results.push({ name: entry.name, path: fullPath, isDirectory: isDir })
+        }
+        return results.sort((a, b) => {
+          if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
+          return a.name.localeCompare(b.name)
+        })
+      } catch {
+        return []
       }
-      return results.sort((a, b) => {
-        if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
-        return a.name.localeCompare(b.name)
-      })
-    } catch {
-      return []
     }
-  })
+  )
 
   ipcMain.handle('fs:has-planning', async (_event, dirPath: string) => {
     try {
@@ -107,6 +126,32 @@ app.whenReady().then(async () => {
     } catch {
       // Invalid URL -- silently ignore
     }
+  })
+
+  // Sidebar filesystem watcher
+  sidebarWatcher = new SidebarWatcher(win)
+
+  ipcMain.handle('sidebar:watch', async (_event, rootPath: string) =>
+    sidebarWatcher!.watch(rootPath)
+  )
+
+  ipcMain.handle('sidebar:unwatch', async () => sidebarWatcher!.unwatch())
+
+  // Filesystem operations
+  ipcMain.handle(
+    'fs:create-folder',
+    async (_event, folderPath: string) => {
+      try {
+        await mkdir(folderPath)
+        return { success: true }
+      } catch (err: unknown) {
+        return { success: false, error: err instanceof Error ? err.message : 'Unknown error' }
+      }
+    }
+  )
+
+  ipcMain.handle('fs:reveal-in-finder', (_event, fullPath: string) => {
+    shell.showItemInFolder(fullPath)
   })
 
   // State watcher for dashboard
@@ -185,6 +230,7 @@ app.on('before-quit', (event) => {
       if (updateChecker) updateChecker.stop()
       if (ptyManager) ptyManager.destroyAll()
       if (stateWatcher) stateWatcher.destroy()
+      if (sidebarWatcher) sidebarWatcher.destroy()
       app.quit()
     }, 500)
   } else {
@@ -192,6 +238,7 @@ app.on('before-quit', (event) => {
     if (updateChecker) updateChecker.stop()
     if (ptyManager) ptyManager.destroyAll()
     if (stateWatcher) stateWatcher.destroy()
+    if (sidebarWatcher) sidebarWatcher.destroy()
   }
 })
 
@@ -209,6 +256,7 @@ app.on('activate', () => {
     // Re-create managers for new window
     ptyManager = new PtyManager(win)
     stateWatcher = new StateWatcher(win)
+    sidebarWatcher = new SidebarWatcher(win)
     updateChecker = new UpdateChecker(win)
     updateChecker.start()
 

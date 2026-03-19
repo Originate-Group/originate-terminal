@@ -91,8 +91,11 @@ const api = {
   },
 
   // Filesystem
-  listDirectory: (dirPath: string): Promise<{ name: string; path: string; isDirectory: boolean }[]> =>
-    ipcRenderer.invoke('fs:list-directory', dirPath),
+  listDirectory: (
+    dirPath: string,
+    showHidden?: boolean
+  ): Promise<{ name: string; path: string; isDirectory: boolean }[]> =>
+    ipcRenderer.invoke('fs:list-directory', dirPath, showHidden ?? false),
   hasPlanning: (dirPath: string): Promise<boolean> =>
     ipcRenderer.invoke('fs:has-planning', dirPath),
 
@@ -185,6 +188,28 @@ const api = {
 
   // Shell
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+
+  // Sidebar watcher
+  sidebarWatch: (rootPath: string): Promise<void> =>
+    ipcRenderer.invoke('sidebar:watch', rootPath),
+  sidebarUnwatch: (): Promise<void> => ipcRenderer.invoke('sidebar:unwatch'),
+  onSidebarFsEvent: (
+    callback: (parentPaths: string[]) => void
+  ): (() => void) => {
+    const handler = (_event: unknown, parentPaths: string[]): void => callback(parentPaths)
+    ipcRenderer.on('sidebar:fs-event', handler)
+    return () => {
+      ipcRenderer.removeListener('sidebar:fs-event', handler)
+    }
+  },
+
+  // Filesystem operations
+  createFolder: (
+    folderPath: string
+  ): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('fs:create-folder', folderPath),
+  revealInFinder: (fullPath: string): Promise<void> =>
+    ipcRenderer.invoke('fs:reveal-in-finder', fullPath),
 
   // Update checker
   onUpdateAvailable: (callback: (info: UpdateInfo) => void): (() => void) => {
