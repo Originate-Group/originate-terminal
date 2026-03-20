@@ -6,7 +6,9 @@ import {
   ChevronDown,
   LayoutGrid,
   FolderPlus,
-  ExternalLink
+  FilePlus,
+  ExternalLink,
+  Trash2
 } from 'lucide-react'
 import { ContextMenu } from 'radix-ui'
 import { toast } from 'sonner'
@@ -15,9 +17,12 @@ import { InlineRenameInput } from './InlineRenameInput'
 
 export type { TreeNode }
 
-// Module-level cache for loaded children so we don't re-fetch on tab switch.
-// FolderItem is the only writer; Sidebar.tsx reads/invalidates it.
 export const childrenCache = new Map<string, TreeNode[]>()
+
+const MENU_ITEM =
+  'flex items-center gap-2 px-2 py-1.5 text-xs text-[#e0e0e0] rounded-sm outline-none cursor-pointer data-[highlighted]:bg-[#2a2a2e] data-[highlighted]:text-[#c6eb52] transition-colors'
+const MENU_ITEM_DANGER =
+  'flex items-center gap-2 px-2 py-1.5 text-xs text-[#e0e0e0] rounded-sm outline-none cursor-pointer data-[highlighted]:bg-[#2a2a2e] data-[highlighted]:text-red-400 transition-colors'
 
 export function FolderItem({
   node,
@@ -27,68 +32,66 @@ export function FolderItem({
   onSelect,
   showHidden,
   isNew,
-  newPaths
+  newPaths,
+  cacheVersion
 }: {
   node: TreeNode
   depth?: number
-  expandedPaths: string[]
+  expandedPaths: Set<string>
   onToggle: (path: string) => void
   onSelect: (path: string) => void
   showHidden: boolean
   isNew?: boolean
   newPaths?: Set<string>
+  cacheVersion?: number
 }) {
-  const isExpanded = expandedPaths.includes(node.path)
-  const [children, setChildren] = useState<TreeNode[]>(
-    () => childrenCache.get(node.path) ?? []
-  )
-  const [loaded, setLoaded] = useState(() => childrenCache.has(node.path))
-  const prevShowHidden = useRef(showHidden)
-  const [creatingFolder, setCreatingFolder] = useState(false)
+  const isExpanded = expandedPaths.has(node.path)
+  const [creatingItem, setCreatingItem] = useState<'folder' | 'file' | null>(null)
+  const [, rerender] = useState(0)
+  const loadingRef = useRef(false)
 
-  // When showHidden changes, invalidate cache and reload for expanded folders
+  const children = childrenCache.get(node.path) ?? []
+
+  const loadChildren = useCallback(async () => {
+    if (loadingRef.current) return
+    loadingRef.current = true
+    try {
+      const entries = await window.api.listDirectory(node.path, showHidden)
+      const dirs = entries.filter((e) => e.isDirectory)
+      const files = entries.filter((e) => !e.isDirectory)
+      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
+      const dirsWithPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
+      const allChildren: TreeNode[] = [...dirsWithPlanning, ...files]
+      childrenCache.set(node.path, allChildren)
+      rerender((n) => n + 1)
+    } finally {
+      loadingRef.current = false
+    }
+  }, [node.path, showHidden])
+
+  useEffect(() => {
+    if (isExpanded && !childrenCache.has(node.path)) {
+      loadChildren()
+    }
+  }, [isExpanded, cacheVersion, loadChildren, node.path])
+
+  const prevShowHidden = useRef(showHidden)
   useEffect(() => {
     if (prevShowHidden.current !== showHidden) {
       prevShowHidden.current = showHidden
-
-      // Clear this node's cache
       childrenCache.delete(node.path)
-      setLoaded(false)
-
-      // If expanded, reload immediately
       if (isExpanded) {
         loadChildren()
       }
     }
-  }, [showHidden]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const loadChildren = useCallback(async () => {
-    const entries = await window.api.listDirectory(node.path, showHidden)
-
-    // Check hasPlanning only for directories
-    const dirs = entries.filter((e) => e.isDirectory)
-    const files = entries.filter((e) => !e.isDirectory)
-
-    const dirsWithPlanning = await Promise.all(
-      dirs.map(async (d) => ({
-        ...d,
-        hasPlanning: await window.api.hasPlanning(d.path)
-      }))
-    )
-
-    // Merge: dirs first (already sorted by main process), then files
-    const allChildren: TreeNode[] = [...dirsWithPlanning, ...files]
-    childrenCache.set(node.path, allChildren)
-    setChildren(allChildren)
-    setLoaded(true)
-  }, [node.path, showHidden])
+  }, [showHidden, isExpanded, loadChildren, node.path])
 
   const toggle = useCallback(async () => {
-    if (!loaded) {
+    if (!childrenCache.has(node.path)) {
       await loadChildren()
     }
     onToggle(node.path)
-  }, [node.path, loaded, onToggle, loadChildren])
+  }, [node.path, onToggle, loadChildren])
 
   const handleSelect = useCallback(
     (e: React.MouseEvent) => {
@@ -98,32 +101,45 @@ export function FolderItem({
     [node.path, onSelect]
   )
 
-  const handleNewFolder = useCallback(async () => {
-    // If the folder is not expanded, expand it first
-    if (!isExpanded) {
-      if (!loaded) {
-        await loadChildren()
+  const expandAndCreate = useCallback(
+    async (mode: 'folder' | 'file') => {
+      if (!isExpanded) {
+        if (!childrenCache.has(node.path)) {
+          await loadChildren()
+        }
+        onToggle(node.path)
       }
-      onToggle(node.path)
-    }
-    setCreatingFolder(true)
-  }, [isExpanded, loaded, loadChildren, onToggle, node.path])
+      setCreatingItem(mode)
+    },
+    [isExpanded, loadChildren, onToggle, node.path]
+  )
 
   const handleCreateComplete = useCallback(
     async (name: string) => {
-      setCreatingFolder(false)
-      const result = await window.api.createFolder(node.path + '/' + name)
+      const mode = creatingItem
+      setCreatingItem(null)
+      const fullPath = node.path + '/' + name
+      const result =
+        mode === 'folder'
+          ? await window.api.createFolder(fullPath)
+          : await window.api.createFile(fullPath)
       if (!result.success) {
-        toast.error(`Failed to create folder: ${result.error}`)
+        toast.error(`Failed to create ${mode}: ${result.error}`)
       }
-      // Do NOT optimistically insert -- let the filesystem watcher detect it
     },
-    [node.path]
+    [node.path, creatingItem]
   )
 
   const handleCreateCancel = useCallback(() => {
-    setCreatingFolder(false)
+    setCreatingItem(null)
   }, [])
+
+  const handleDelete = useCallback(async () => {
+    const result = await window.api.trashItem(node.path)
+    if (!result.success) {
+      toast.error(`Failed to delete: ${result.error}`)
+    }
+  }, [node.path])
 
   return (
     <div>
@@ -161,29 +177,37 @@ export function FolderItem({
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className="min-w-[160px] bg-[#1a1a1e] border border-[#2a2a2e] rounded-md p-1 shadow-lg z-50">
-            <ContextMenu.Item
-              className="flex items-center gap-2 px-2 py-1.5 text-xs text-[#e0e0e0] rounded-sm outline-none cursor-pointer data-[highlighted]:bg-[#2a2a2e] data-[highlighted]:text-[#c6eb52] transition-colors"
-              onSelect={() => handleNewFolder()}
-            >
+            <ContextMenu.Item className={MENU_ITEM} onSelect={() => expandAndCreate('file')}>
+              <FilePlus className="size-3.5" />
+              New File
+            </ContextMenu.Item>
+            <ContextMenu.Item className={MENU_ITEM} onSelect={() => expandAndCreate('folder')}>
               <FolderPlus className="size-3.5" />
               New Folder
             </ContextMenu.Item>
+            <ContextMenu.Separator className="h-px bg-[#2a2a2e] my-1" />
             <ContextMenu.Item
-              className="flex items-center gap-2 px-2 py-1.5 text-xs text-[#e0e0e0] rounded-sm outline-none cursor-pointer data-[highlighted]:bg-[#2a2a2e] data-[highlighted]:text-[#c6eb52] transition-colors"
+              className={MENU_ITEM}
               onSelect={() => window.api.revealInFinder(node.path)}
             >
               <ExternalLink className="size-3.5" />
               Reveal in Finder
+            </ContextMenu.Item>
+            <ContextMenu.Separator className="h-px bg-[#2a2a2e] my-1" />
+            <ContextMenu.Item className={MENU_ITEM_DANGER} onSelect={handleDelete}>
+              <Trash2 className="size-3.5" />
+              Move to Trash
             </ContextMenu.Item>
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
       {isExpanded && (
         <div>
-          {creatingFolder && (
+          {creatingItem && (
             <InlineRenameInput
               parentPath={node.path}
               depth={depth + 1}
+              mode={creatingItem}
               onComplete={handleCreateComplete}
               onCancel={handleCreateCancel}
             />
@@ -200,6 +224,7 @@ export function FolderItem({
                 showHidden={showHidden}
                 isNew={newPaths?.has(child.path)}
                 newPaths={newPaths}
+                cacheVersion={cacheVersion}
               />
             ) : (
               <FileItem

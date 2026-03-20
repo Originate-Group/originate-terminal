@@ -69,6 +69,7 @@ interface ElectronAPI {
   // Filesystem
   listDirectory: (dirPath: string, showHidden?: boolean) => Promise<DirEntry[]>
   hasPlanning: (dirPath: string) => Promise<boolean>
+  hasPlanningBatch: (dirPaths: string[]) => Promise<boolean[]>
 
   // Dialogs
   openFolderDialog: (defaultPath?: string) => Promise<string | null>
@@ -106,6 +107,8 @@ interface ElectronAPI {
 
   // Filesystem operations
   createFolder: (folderPath: string) => Promise<{ success: boolean; error?: string }>
+  createFile: (filePath: string) => Promise<{ success: boolean; error?: string }>
+  trashItem: (itemPath: string) => Promise<{ success: boolean; error?: string }>
   revealInFinder: (fullPath: string) => Promise<void>
 
   // Update checker

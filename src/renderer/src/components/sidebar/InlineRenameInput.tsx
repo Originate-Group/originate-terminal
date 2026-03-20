@@ -1,22 +1,23 @@
 import { useState, useRef, useEffect } from 'react'
-import { FolderPlus } from 'lucide-react'
+import { FolderPlus, FilePlus } from 'lucide-react'
 
 export function InlineRenameInput({
   depth,
   onComplete,
-  onCancel
+  onCancel,
+  mode = 'folder'
 }: {
   parentPath: string
   depth: number
   onComplete: (name: string) => void
   onCancel: () => void
+  mode?: 'folder' | 'file'
 }) {
-  const [value, setValue] = useState('New Folder')
+  const [value, setValue] = useState(mode === 'folder' ? 'New Folder' : 'untitled')
   const inputRef = useRef<HTMLInputElement>(null)
   const submitted = useRef(false)
 
   useEffect(() => {
-    // Auto-focus and select all text on mount
     const el = inputRef.current
     if (el) {
       el.focus()
@@ -38,22 +39,28 @@ export function InlineRenameInput({
   }
 
   const handleBlur = () => {
-    // Small delay to avoid race with Enter keydown
     setTimeout(() => {
       if (!submitted.current) {
-        onCancel()
+        const trimmed = value.trim()
+        if (trimmed) {
+          submitted.current = true
+          onComplete(trimmed)
+        } else {
+          onCancel()
+        }
       }
     }, 100)
   }
+
+  const Icon = mode === 'folder' ? FolderPlus : FilePlus
 
   return (
     <div
       className="flex items-center gap-1.5 py-0.5 px-2"
       style={{ paddingLeft: `${depth * 12 + 8}px` }}
     >
-      {/* Spacer matching chevron width */}
       <span className="shrink-0 w-3" />
-      <FolderPlus className="size-3.5 shrink-0 text-accent" />
+      <Icon className="size-3.5 shrink-0 text-accent" />
       <input
         ref={inputRef}
         type="text"

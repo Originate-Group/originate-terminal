@@ -98,6 +98,8 @@ const api = {
     ipcRenderer.invoke('fs:list-directory', dirPath, showHidden ?? false),
   hasPlanning: (dirPath: string): Promise<boolean> =>
     ipcRenderer.invoke('fs:has-planning', dirPath),
+  hasPlanningBatch: (dirPaths: string[]): Promise<boolean[]> =>
+    ipcRenderer.invoke('fs:has-planning-batch', dirPaths),
 
   // Dialogs
   openFolderDialog: (defaultPath?: string): Promise<string | null> =>
@@ -208,6 +210,10 @@ const api = {
     folderPath: string
   ): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('fs:create-folder', folderPath),
+  createFile: (filePath: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('fs:create-file', filePath),
+  trashItem: (itemPath: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('fs:trash-item', itemPath),
   revealInFinder: (fullPath: string): Promise<void> =>
     ipcRenderer.invoke('fs:reveal-in-finder', fullPath),
 

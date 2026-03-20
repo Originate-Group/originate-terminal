@@ -11,7 +11,7 @@ fixPath()
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { join } from 'path'
-import { mkdir, readdir, stat } from 'fs/promises'
+import { mkdir, readdir, stat, writeFile } from 'fs/promises'
 import { createMainWindow } from './window'
 import { createApplicationMenu } from './menu'
 import { checkClaudeCli } from './cli-check'
@@ -107,6 +107,20 @@ app.whenReady().then(async () => {
     }
   })
 
+  ipcMain.handle('fs:has-planning-batch', async (_event, dirPaths: string[]) => {
+    const results = await Promise.all(
+      dirPaths.map(async (dirPath) => {
+        try {
+          const s = await stat(join(dirPath, '.planning'))
+          return s.isDirectory()
+        } catch {
+          return false
+        }
+      })
+    )
+    return results
+  })
+
   ipcMain.handle('dialog:open-folder', async (_event, defaultPath?: string) => {
     const result = await dialog.showOpenDialog(win, {
       properties: ['openDirectory'],
@@ -149,6 +163,27 @@ app.whenReady().then(async () => {
       }
     }
   )
+
+  ipcMain.handle(
+    'fs:create-file',
+    async (_event, filePath: string) => {
+      try {
+        await writeFile(filePath, '', { flag: 'wx' })
+        return { success: true }
+      } catch (err: unknown) {
+        return { success: false, error: err instanceof Error ? err.message : 'Unknown error' }
+      }
+    }
+  )
+
+  ipcMain.handle('fs:trash-item', async (_event, itemPath: string) => {
+    try {
+      await shell.trashItem(itemPath)
+      return { success: true }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  })
 
   ipcMain.handle('fs:reveal-in-finder', (_event, fullPath: string) => {
     shell.showItemInFolder(fullPath)

@@ -7,6 +7,21 @@ const DEBOUNCE_MS = 200
 /** Always skip these files regardless of showHidden setting */
 const ALWAYS_IGNORED = new Set(['.DS_Store', 'Thumbs.db'])
 
+/** Heavy directories that chokidar should never recurse into (saves file descriptors) */
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  '.next',
+  '.nuxt',
+  '__pycache__',
+  '.cache',
+  'dist',
+  'build',
+  '.venv',
+  'venv',
+  '.tox'
+])
+
 export class SidebarWatcher {
   private watcher: FSWatcher | null = null
   private win: BrowserWindow
@@ -28,11 +43,11 @@ export class SidebarWatcher {
     this.watcher = chokidarWatch(rootPath, {
       persistent: true,
       ignoreInitial: true,
-      depth: undefined, // full depth
+      depth: 3,
       ignorePermissionErrors: true,
       ignored: (path: string) => {
         const name = path.split('/').pop() ?? ''
-        return ALWAYS_IGNORED.has(name)
+        return ALWAYS_IGNORED.has(name) || IGNORED_DIRS.has(name)
       }
     })
 

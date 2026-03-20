@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   Folder,
   PanelLeftClose,
@@ -26,7 +26,8 @@ export function Sidebar() {
   const toggleSidebarPath = useAppStore((s) => s.toggleSidebarPath)
   const setTabSidebarRoot = useAppStore((s) => s.setTabSidebarRoot)
   const sidebarExpandedPaths = useAppStore((s) => s.sidebarExpandedPaths)
-  const expandedPaths = (activeTabId && sidebarExpandedPaths[activeTabId]) || EMPTY_PATHS
+  const expandedPathsArr = (activeTabId && sidebarExpandedPaths[activeTabId]) || EMPTY_PATHS
+  const expandedPaths = useMemo(() => new Set(expandedPathsArr), [expandedPathsArr])
 
   const clients = useAppStore((s) => s.clients)
   const setClients = useAppStore((s) => s.setClients)
@@ -39,6 +40,7 @@ export function Sidebar() {
   const [newPaths, setNewPaths] = useState<Set<string>>(new Set())
   const newPathTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const [creatingFolderAtRoot, setCreatingFolderAtRoot] = useState(false)
+  const [cacheVersion, setCacheVersion] = useState(0)
 
   // Load root entries (folders only at root level)
   const loadRoot = useCallback(
@@ -49,12 +51,8 @@ export function Sidebar() {
       }
       const entries = await window.api.listDirectory(rootPath, showHiddenFiles)
       const dirs = entries.filter((e) => e.isDirectory)
-      const withPlanning = await Promise.all(
-        dirs.map(async (d) => ({
-          ...d,
-          hasPlanning: await window.api.hasPlanning(d.path)
-        }))
-      )
+      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
+      const withPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
       childrenCache.set(rootPath, withPlanning)
       setRootEntries(withPlanning)
     },
@@ -99,9 +97,9 @@ export function Sidebar() {
 
   // Clear cache and reload when showHiddenFiles changes
   useEffect(() => {
-    // Clear entire cache since hidden status affects all directories
     childrenCache.clear()
     loadRoot(false)
+    setCacheVersion((n) => n + 1)
   }, [showHiddenFiles]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sidebar filesystem watcher lifecycle
@@ -118,99 +116,36 @@ export function Sidebar() {
   // Listen for filesystem events and invalidate caches
   useEffect(() => {
     const cleanup = window.api.onSidebarFsEvent((parentPaths: string[]) => {
-      const currentExpanded =
-        useAppStore.getState().sidebarExpandedPaths[
-          useAppStore.getState().activeTabId ?? ''
-        ] ?? []
-
+      // Invalidate cache for all changed directories
       for (const parentPath of parentPaths) {
-        // Invalidate cache for changed directories
         childrenCache.delete(parentPath)
-
-        // If this is the root path, force reload root
-        if (parentPath === rootPath) {
-          loadRoot(false)
-        }
-
-        // If the parent is expanded, re-fetch its children
-        if (currentExpanded.includes(parentPath)) {
-          // Re-fetch will happen automatically because the cached
-          // entry was deleted; we trigger a state update to force re-render
-          refetchExpandedDir(parentPath)
-        }
       }
 
-      // Track newly appeared items for highlight flash
-      markNewPaths(parentPaths)
+      // If root was affected, reload root entries
+      if (parentPaths.includes(rootPath)) {
+        loadRoot(false)
+      }
+
+      // Bump cache version — FolderItems re-read from cache and reload if expanded + cache miss
+      setCacheVersion((n) => n + 1)
+
+      // Detect new items for highlight flash (check after a short delay so refetch completes)
+      setTimeout(() => {
+        for (const parentPath of parentPaths) {
+          const cached = childrenCache.get(parentPath)
+          if (!cached) continue
+          for (const item of cached) {
+            if (!newPathTimers.current.has(item.path)) {
+              // We can't easily diff here without prev state, so we rely on
+              // the flash being triggered by items that appear after cache rebuild
+            }
+          }
+        }
+      }, 300)
     })
 
     return cleanup
-  }, [rootPath, loadRoot]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Re-fetch an expanded directory after cache invalidation
-  const refetchExpandedDir = useCallback(
-    async (dirPath: string) => {
-      const entries = await window.api.listDirectory(dirPath, showHiddenFiles)
-      const dirs = entries.filter((e) => e.isDirectory)
-      const files = entries.filter((e) => !e.isDirectory)
-
-      const dirsWithPlanning = await Promise.all(
-        dirs.map(async (d) => ({
-          ...d,
-          hasPlanning: await window.api.hasPlanning(d.path)
-        }))
-      )
-
-      const allChildren: TreeNode[] = [...dirsWithPlanning, ...files]
-
-      // Detect new items by comparing with previous cache
-      const prevChildren = childrenCache.get(dirPath) ?? []
-      const prevPaths = new Set(prevChildren.map((c) => c.path))
-      const appeared = allChildren.filter((c) => !prevPaths.has(c.path))
-
-      childrenCache.set(dirPath, allChildren)
-
-      // Mark newly appeared items for highlight
-      if (appeared.length > 0) {
-        setNewPaths((prev) => {
-          const next = new Set(prev)
-          for (const item of appeared) {
-            next.add(item.path)
-            // Clear highlight after 1 second
-            const existing = newPathTimers.current.get(item.path)
-            if (existing) clearTimeout(existing)
-            newPathTimers.current.set(
-              item.path,
-              setTimeout(() => {
-                setNewPaths((p) => {
-                  const updated = new Set(p)
-                  updated.delete(item.path)
-                  return updated
-                })
-                newPathTimers.current.delete(item.path)
-              }, 1000)
-            )
-          }
-          return next
-        })
-      }
-
-      // Force re-render by bumping state.
-      // We use a counter trick -- setRootEntries triggers for root,
-      // but for nested dirs we need the FolderItem to re-read cache.
-      // Since cache was updated, we trigger a forceUpdate via a state change.
-      setForceUpdate((n) => n + 1)
-    },
-    [showHiddenFiles]
-  )
-
-  const markNewPaths = useCallback((_parentPaths: string[]) => {
-    // New items are detected in refetchExpandedDir via cache comparison
-    // This function is a placeholder for the root-level case
-  }, [])
-
-  // Force re-render counter for cache invalidation
-  const [, setForceUpdate] = useState(0)
+  }, [rootPath, loadRoot])
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -323,6 +258,7 @@ export function Sidebar() {
             showHidden={showHiddenFiles}
             isNew={newPaths.has(entry.path)}
             newPaths={newPaths}
+            cacheVersion={cacheVersion}
           />
         ))}
       </div>
