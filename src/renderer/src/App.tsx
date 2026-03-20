@@ -39,7 +39,7 @@ function WelcomeView() {
             <div className="flex items-center gap-1.5">
               <Plus className="h-3 w-3" />
               <kbd className="font-mono bg-muted/50 px-1.5 py-0.5 rounded">
-                Cmd+T
+                {window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+T
               </kbd>
               <span>new session</span>
             </div>

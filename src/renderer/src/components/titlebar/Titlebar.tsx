@@ -15,7 +15,7 @@ export function Titlebar() {
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       {/* Left: spacer for macOS traffic lights */}
-      <div className="w-20 shrink-0" />
+      {window.api.platform === 'darwin' && <div className="w-20 shrink-0" />}
 
       {/* Center: Originate logo (absolutely positioned for true center) */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -50,7 +50,7 @@ export function Titlebar() {
               ? "text-accent-foreground bg-accent"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           )}
-          title="Settings (Cmd+,)"
+          title={`Settings (${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+,)`}
         >
           <Settings className="size-3.5" />
         </button>

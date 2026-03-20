@@ -75,12 +75,16 @@ export function FileItem({
             onSelect={() => window.api.revealInFinder(node.path)}
           >
             <ExternalLink className="size-3.5" />
-            Reveal in Finder
+            {window.api.platform === 'darwin'
+              ? 'Reveal in Finder'
+              : window.api.platform === 'win32'
+                ? 'Show in Explorer'
+                : 'Show in File Manager'}
           </ContextMenu.Item>
           <ContextMenu.Separator className="h-px bg-[#2a2a2e] my-1" />
           <ContextMenu.Item className={MENU_ITEM_DANGER} onSelect={handleDelete}>
             <Trash2 className="size-3.5" />
-            Move to Trash
+            {window.api.platform === 'win32' ? 'Move to Recycle Bin' : 'Move to Trash'}
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu.Portal>

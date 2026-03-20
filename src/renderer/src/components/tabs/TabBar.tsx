@@ -153,7 +153,7 @@ export function TabBar() {
         <button
           className="flex items-center justify-center shrink-0 w-8 h-9 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
           onClick={() => addTab()}
-          title="New Tab (Cmd+T)"
+          title={`New Tab (${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+T)`}
         >
           <Plus className="size-4" />
         </button>
