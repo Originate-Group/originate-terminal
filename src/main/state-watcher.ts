@@ -1,7 +1,7 @@
 import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
 import { readFile, readdir, stat } from 'fs/promises'
 import { BrowserWindow } from 'electron'
-import { join, basename, dirname } from 'path'
+import { join, basename } from 'path'
 
 // ---------- Public interfaces ----------
 
@@ -305,7 +305,7 @@ export class StateWatcher {
   /**
    * Collect all STATE.md paths across all clients for the chokidar watcher.
    */
-  private collectStatePaths(rootPath: string, clients: ClientStatus[]): string[] {
+  private collectStatePaths(_rootPath: string, clients: ClientStatus[]): string[] {
     const paths: string[] = []
 
     for (const client of clients) {

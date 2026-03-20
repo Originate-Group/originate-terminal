@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.handle('dialog:open-folder', async (_event, defaultPath?: string) => {
-    const result = await dialog.showOpenDialog(win, {
+    const result = await dialog.showOpenDialog(win!, {
       properties: ['openDirectory'],
       defaultPath: defaultPath || undefined
     })
@@ -241,9 +241,9 @@ app.whenReady().then(async () => {
   })
 
   // After renderer finishes loading, check CLI and push status
-  win.webContents.once('did-finish-load', async () => {
+  win!.webContents.once('did-finish-load', async () => {
     const status = await checkClaudeCli()
-    win.webContents.send('cli:status', status)
+    win!.webContents.send('cli:status', status)
   })
 
   // Update checker: periodically poll GitHub Releases for newer versions

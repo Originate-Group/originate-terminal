@@ -38,7 +38,7 @@ export function Sidebar() {
 
   const rootPath = activeTab?.sidebarRoot ?? DEFAULT_ROOT
   const [rootEntries, setRootEntries] = useState<TreeNode[]>([])
-  const [newPaths, setNewPaths] = useState<Set<string>>(new Set())
+  const [newPaths] = useState<Set<string>>(new Set())
   const newPathTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const [creatingFolderAtRoot, setCreatingFolderAtRoot] = useState(false)
   const [cacheVersion, setCacheVersion] = useState(0)
