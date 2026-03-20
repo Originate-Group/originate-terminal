@@ -23,6 +23,13 @@ const ANSI_RE = /[\u001B\u009B][[\]()#;?]*(?:(?:(?:(?:;[-a-zA-Z\d/#&.:=?%@~_])*|
 // Shell prompt detection: common prompt endings (tested against ANSI-stripped text)
 const PROMPT_RE = /[$#%>❯➜→➤»›]\s*$/
 
+function getDefaultShell(): string {
+  if (process.platform === 'win32') {
+    return process.env.COMSPEC || 'powershell.exe'
+  }
+  return process.env.SHELL || '/bin/zsh'
+}
+
 export class PtyManager {
   private ptys = new Map<string, PtyInstance>()
   private win: BrowserWindow
@@ -60,7 +67,7 @@ export class PtyManager {
   spawn(tabId: string, cwd: string): void {
     if (this.ptys.has(tabId)) return
 
-    const shell = process.env.SHELL || '/bin/zsh'
+    const shell = getDefaultShell()
 
     // Build env without CLAUDECODE to prevent nesting issues
     const env = { ...process.env } as Record<string, string>

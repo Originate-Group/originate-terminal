@@ -43,6 +43,16 @@ export function createApplicationMenu(win: BrowserWindow): void {
           accelerator: 'CmdOrCtrl+W',
           click: (): void => win.webContents.send('tabs:close')
         },
+        ...(!isMac
+          ? [
+              { type: 'separator' as const },
+              {
+                label: 'Settings...',
+                accelerator: 'Ctrl+,',
+                click: (): void => win.webContents.send('app:open-settings')
+              }
+            ]
+          : []),
         { type: 'separator' },
         isMac ? { role: 'close' as const } : { role: 'quit' as const }
       ]

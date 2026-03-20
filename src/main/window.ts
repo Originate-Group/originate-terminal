@@ -9,6 +9,8 @@ export function createMainWindow(): BrowserWindow {
     defaultHeight: 800
   })
 
+  const isMac = process.platform === 'darwin'
+
   const win = new BrowserWindow({
     x: mainWindowState.x,
     y: mainWindowState.y,
@@ -17,7 +19,15 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 800,
     minHeight: 600,
     titleBarStyle: 'hidden',
-    trafficLightPosition: { x: 12, y: 12 },
+    ...(isMac
+      ? { trafficLightPosition: { x: 12, y: 12 } }
+      : {
+          titleBarOverlay: {
+            color: '#0e0e10',
+            symbolColor: '#a1a1aa',
+            height: 40
+          }
+        }),
     backgroundColor: '#0e0e10',
     show: false,
     webPreferences: {

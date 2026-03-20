@@ -1,12 +1,14 @@
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const fixPathMod = require('fix-path')
-
-// Fix PATH before anything else -- critical for packaged macOS builds
-// where GUI apps inherit minimal PATH from launchd, not the user's shell
+// Fix PATH before anything else -- critical for packaged macOS/Linux builds
+// where GUI apps inherit minimal PATH from launchd, not the user's shell.
+// Skipped on Windows where PATH is inherited correctly from the system.
 // fix-path is ESM-only; electron-vite externalizes it as CJS, so the
 // default export ends up as a .default property on the require() result.
-const fixPath = typeof fixPathMod === 'function' ? fixPathMod : fixPathMod.default
-fixPath()
+if (process.platform !== 'win32') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fixPathMod = require('fix-path')
+  const fixPath = typeof fixPathMod === 'function' ? fixPathMod : fixPathMod.default
+  fixPath()
+}
 
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { is } from '@electron-toolkit/utils'
