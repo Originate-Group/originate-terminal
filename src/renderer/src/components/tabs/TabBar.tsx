@@ -101,8 +101,8 @@ export function TabBar() {
   return (
     <>
       <div
-        className="flex items-center h-9 bg-muted/50 border-b border-border overflow-x-auto scrollbar-hide"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        className="flex items-center h-11 bg-muted/50 border-b border-border overflow-y-hidden tab-bar-scroll"
+        style={{ WebkitAppRegion: 'no-drag', overflowX: 'overlay' } as React.CSSProperties}
       >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId
