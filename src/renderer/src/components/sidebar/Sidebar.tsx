@@ -5,7 +5,8 @@ import {
   FolderSync,
   FolderPlus,
   Eye,
-  EyeOff
+  EyeOff,
+  RefreshCw
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppStore, DEFAULT_ROOT } from '@/stores/app-store'
@@ -102,50 +103,12 @@ export function Sidebar() {
     setCacheVersion((n) => n + 1)
   }, [showHiddenFiles]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sidebar filesystem watcher lifecycle
-  useEffect(() => {
-    window.api.sidebarWatch(rootPath).catch((err) => {
-      console.error('Sidebar watch failed:', err)
-    })
-
-    return () => {
-      window.api.sidebarUnwatch()
-    }
-  }, [rootPath])
-
-  // Listen for filesystem events and invalidate caches
-  useEffect(() => {
-    const cleanup = window.api.onSidebarFsEvent((parentPaths: string[]) => {
-      // Invalidate cache for all changed directories
-      for (const parentPath of parentPaths) {
-        childrenCache.delete(parentPath)
-      }
-
-      // If root was affected, reload root entries
-      if (parentPaths.includes(rootPath)) {
-        loadRoot(false)
-      }
-
-      // Bump cache version — FolderItems re-read from cache and reload if expanded + cache miss
-      setCacheVersion((n) => n + 1)
-
-      // Detect new items for highlight flash (check after a short delay so refetch completes)
-      setTimeout(() => {
-        for (const parentPath of parentPaths) {
-          const cached = childrenCache.get(parentPath)
-          if (!cached) continue
-          for (const item of cached) {
-            if (!newPathTimers.current.has(item.path)) {
-              // We can't easily diff here without prev state, so we rely on
-              // the flash being triggered by items that appear after cache rebuild
-            }
-          }
-        }
-      }, 300)
-    })
-
-    return cleanup
-  }, [rootPath, loadRoot])
+  // Manual refresh — clears all caches and reloads
+  const handleRefresh = useCallback(() => {
+    childrenCache.clear()
+    loadRoot(false)
+    setCacheVersion((n) => n + 1)
+  }, [loadRoot])
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -219,6 +182,13 @@ export function Sidebar() {
             ) : (
               <Eye className="size-3.5" />
             )}
+          </button>
+          <button
+            className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
+            onClick={handleRefresh}
+            title="Refresh folders"
+          >
+            <RefreshCw className="size-3.5" />
           </button>
           <button
             className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"

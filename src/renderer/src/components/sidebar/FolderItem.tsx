@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { ContextMenu } from 'radix-ui'
 import { toast } from 'sonner'
-import { FileItem, type TreeNode } from './FileItem'
+import type { TreeNode } from './FileItem'
 import { InlineRenameInput } from './InlineRenameInput'
 
 export type { TreeNode }
@@ -58,11 +58,9 @@ export function FolderItem({
     try {
       const entries = await window.api.listDirectory(node.path, showHidden)
       const dirs = entries.filter((e) => e.isDirectory)
-      const files = entries.filter((e) => !e.isDirectory)
       const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
       const dirsWithPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
-      const allChildren: TreeNode[] = [...dirsWithPlanning, ...files]
-      childrenCache.set(node.path, allChildren)
+      childrenCache.set(node.path, dirsWithPlanning)
       rerender((n) => n + 1)
     } finally {
       loadingRef.current = false
@@ -212,8 +210,7 @@ export function FolderItem({
               onCancel={handleCreateCancel}
             />
           )}
-          {children.map((child) =>
-            child.isDirectory ? (
+          {children.map((child) => (
               <FolderItem
                 key={child.path}
                 node={child}
@@ -226,15 +223,7 @@ export function FolderItem({
                 newPaths={newPaths}
                 cacheVersion={cacheVersion}
               />
-            ) : (
-              <FileItem
-                key={child.path}
-                node={child}
-                depth={depth + 1}
-                isNew={newPaths?.has(child.path)}
-              />
-            )
-          )}
+          ))}
         </div>
       )}
     </div>
