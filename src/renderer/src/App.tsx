@@ -212,7 +212,7 @@ function App(): React.JSX.Element {
         action: {
           label: 'Download',
           onClick: () => {
-            window.api.openExternal(info.dmgUrl ?? info.releaseUrl)
+            window.api.openExternal(info.downloadUrl ?? info.releaseUrl)
           }
         }
       })

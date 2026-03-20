@@ -17,7 +17,20 @@ export interface UpdateInfo {
   currentVersion: string
   releaseUrl: string
   releaseNotes: string
-  dmgUrl?: string
+  downloadUrl?: string
+}
+
+function getPlatformAssetSuffix(): string {
+  switch (process.platform) {
+    case 'darwin':
+      return '.dmg'
+    case 'win32':
+      return '-setup.exe'
+    case 'linux':
+      return '.AppImage'
+    default:
+      return ''
+  }
 }
 
 const GITHUB_OWNER = 'Originate-Group'
@@ -75,14 +88,17 @@ export class UpdateChecker {
         return null
       }
 
-      const dmgAsset = release.assets.find((a) => a.name.endsWith('.dmg'))
+      const suffix = getPlatformAssetSuffix()
+      const platformAsset = suffix
+        ? release.assets.find((a) => a.name.endsWith(suffix))
+        : undefined
 
       const info: UpdateInfo = {
         version: remoteVersion,
         currentVersion: localVersion,
         releaseUrl: release.html_url,
         releaseNotes: release.body || '',
-        dmgUrl: dmgAsset?.browser_download_url
+        downloadUrl: platformAsset?.browser_download_url
       }
 
       // Notify renderer

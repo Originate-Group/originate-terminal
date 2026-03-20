@@ -46,7 +46,7 @@ export interface UpdateInfo {
   currentVersion: string
   releaseUrl: string
   releaseNotes: string
-  dmgUrl?: string
+  downloadUrl?: string
 }
 
 const api = {
