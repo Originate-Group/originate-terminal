@@ -39,6 +39,41 @@ dmg:
       type: link
       path: /Applications
   artifactName: ${name}-${version}.${ext}
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  license: build/license.txt
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Originate Terminal
+  artifactName: ${name}-${version}-setup.${ext}
+portable:
+  artifactName: ${name}-${version}-portable.${ext}
+linux:
+  icon: build/icon.png
+  category: Development
+  target:
+    - AppImage
+    - deb
+appImage:
+  artifactName: ${name}-${version}.${ext}
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+  artifactName: ${name}_${version}_amd64.${ext}
 npmRebuild: false
 publish:
   provider: github
