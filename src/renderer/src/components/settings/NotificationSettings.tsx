@@ -1,4 +1,4 @@
-import { Volume2, Play, X, Type, Minus, Plus } from 'lucide-react'
+import { Volume2, Play, X, Type, Minus, Plus, FolderOpen } from 'lucide-react'
 import { useAppStore } from '@/stores/app-store'
 import { cn } from '@/lib/utils'
 import { SOUND_OPTIONS, playNotificationSound } from '@/lib/notification-sound'
@@ -17,8 +17,16 @@ export function NotificationSettings() {
   const lineHeight = useAppStore((s) => s.lineHeight)
   const setLineHeight = useAppStore((s) => s.setLineHeight)
 
+  const defaultRoot = useAppStore((s) => s.defaultRoot)
+  const setDefaultRoot = useAppStore((s) => s.setDefaultRoot)
+
   const preview = (soundId: SoundId) => {
     playNotificationSound(volume, soundId)
+  }
+
+  const browseDefaultRoot = async () => {
+    const folder = await window.api.openFolderDialog(defaultRoot)
+    if (folder) setDefaultRoot(folder)
   }
 
   return (
@@ -56,6 +64,29 @@ export function NotificationSettings() {
         {/* Body */}
         <div className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-6">
+            {/* Default code directory */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium text-sidebar-foreground flex items-center gap-2">
+                <FolderOpen className="size-4 text-muted-foreground" />
+                Default code directory
+              </label>
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex-1 min-w-0 px-3 py-2 rounded-md bg-muted/30 border border-sidebar-border text-xs font-mono text-muted-foreground truncate"
+                  title={defaultRoot}
+                >
+                  {defaultRoot}
+                </div>
+                <button
+                  onClick={browseDefaultRoot}
+                  className="shrink-0 px-3 py-2 rounded-md bg-muted/30 text-sm text-sidebar-foreground hover:bg-muted/60 transition-colors"
+                >
+                  Browse
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">New tabs open the sidebar at this folder.</p>
+            </div>
+
             {/* Terminal display */}
             <div className="space-y-3">
               <label className="text-sm font-medium text-sidebar-foreground flex items-center gap-2">

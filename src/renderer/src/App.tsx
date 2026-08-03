@@ -18,6 +18,7 @@ import { TerminalPanel, disposeTerminal } from '@/components/terminal/TerminalPa
 import { CliNotFound } from '@/components/errors/CliNotFound'
 import { AuthExpired } from '@/components/errors/AuthExpired'
 import { NotificationSettings } from '@/components/settings/NotificationSettings'
+import { FirstRunSetup } from '@/components/settings/FirstRunSetup'
 import { HelpPanel } from '@/components/help/HelpPanel'
 import {
   Dialog,
@@ -438,6 +439,7 @@ function App(): React.JSX.Element {
       </Dialog>
 
       <NotificationSettings />
+      <FirstRunSetup />
       <HelpPanel />
       <Toaster richColors position="bottom-right" />
     </div>

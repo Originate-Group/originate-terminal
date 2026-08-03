@@ -3,7 +3,16 @@ import { subscribeWithSelector } from 'zustand/middleware'
 import { getScrollback, getTerminalDimensions, applyDisplaySettings } from '@/components/terminal/TerminalPanel'
 import type { SoundId } from '@/lib/notification-sound'
 
-export const DEFAULT_ROOT = '~/Code'
+// User-configurable default code directory (persisted to localStorage).
+// Empty until the user chooses one; the first-run overlay blocks until then.
+export function getDefaultRoot(): string {
+  return localStorage.getItem('default-root') || ''
+}
+
+// True once the user has explicitly chosen a default root
+export function hasChosenDefaultRoot(): boolean {
+  return !!localStorage.getItem('default-root')
+}
 
 export const MAX_PANES = 4
 
@@ -104,6 +113,10 @@ interface AppState {
   setNotificationVolume: (volume: number) => void
   setNotificationSound: (sound: SoundId) => void
 
+  // Default code directory
+  defaultRoot: string
+  setDefaultRoot: (path: string) => void
+
   // Display settings
   fontSize: number
   lineHeight: number
@@ -127,7 +140,7 @@ function makeTab(partial?: Partial<Tab>): Tab {
     panes,
     activePaneId: partial?.activePaneId ?? panes[0].id,
     splitDirection: partial?.splitDirection ?? 'row',
-    sidebarRoot: partial?.sidebarRoot ?? DEFAULT_ROOT,
+    sidebarRoot: partial?.sidebarRoot ?? getDefaultRoot(),
     hasActivity: false,
     isBusy: false
   }
@@ -435,6 +448,18 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   setNotificationSound: (sound) => {
     localStorage.setItem('notification-sound', sound)
     set({ notificationSound: sound })
+  },
+
+  // Default code directory (persisted to localStorage)
+  defaultRoot: getDefaultRoot(),
+  setDefaultRoot: (path) => {
+    const prev = get().defaultRoot
+    localStorage.setItem('default-root', path)
+    set((state) => ({
+      defaultRoot: path,
+      // Retarget tabs still sat on the old default so the choice applies immediately
+      tabs: state.tabs.map((t) => (t.sidebarRoot === prev ? { ...t, sidebarRoot: path } : t))
+    }))
   },
 
   // Display settings (persisted to localStorage)

@@ -9,7 +9,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAppStore, DEFAULT_ROOT, getActivePane } from '@/stores/app-store'
+import { useAppStore, getActivePane } from '@/stores/app-store'
 import { FolderItem, childrenCache, type TreeNode } from './FolderItem'
 import { InlineRenameInput } from './InlineRenameInput'
 
@@ -32,7 +32,8 @@ export function Sidebar() {
   const showHiddenFiles = useAppStore((s) => s.showHiddenFiles)
   const toggleHiddenFiles = useAppStore((s) => s.toggleHiddenFiles)
 
-  const rootPath = activeTab?.sidebarRoot ?? DEFAULT_ROOT
+  const defaultRoot = useAppStore((s) => s.defaultRoot)
+  const rootPath = activeTab?.sidebarRoot ?? defaultRoot
   const [rootEntries, setRootEntries] = useState<TreeNode[]>([])
   const [newPaths] = useState<Set<string>>(new Set())
   const newPathTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
