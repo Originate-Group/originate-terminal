@@ -12,19 +12,43 @@ interface CachedTerminal {
   fitAddon: FitAddon
   serializeAddon: SerializeAddon
   spawned: boolean
+  webgl?: WebglAddon
 }
 
-// Module-level cache: terminals persist across tab switches
+// Module-level cache: terminals persist across tab switches, keyed by pane id
 const terminalCache = new Map<string, CachedTerminal>()
 
-function getOrCreateTerminal(tabId: string): CachedTerminal {
-  const existing = terminalCache.get(tabId)
+// Chrome caps live WebGL contexts per page (~16); beyond that the oldest are
+// silently killed and those terminals render nothing. So only VISIBLE panes
+// hold a WebGL context — hidden ones drop back to the DOM renderer.
+function attachWebgl(cached: CachedTerminal): void {
+  if (cached.webgl) return
+  try {
+    const addon = new WebglAddon()
+    addon.onContextLoss(() => detachWebgl(cached))
+    cached.terminal.loadAddon(addon)
+    cached.webgl = addon
+  } catch {
+    // DOM renderer is fine
+  }
+}
+
+function detachWebgl(cached: CachedTerminal): void {
+  if (!cached.webgl) return
+  cached.webgl.dispose()
+  cached.webgl = undefined
+}
+
+function getOrCreateTerminal(paneId: string): CachedTerminal {
+  const existing = terminalCache.get(paneId)
   if (existing) return existing
+
+  const { fontSize, lineHeight } = useAppStore.getState()
 
   const terminal = new Terminal({
     fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", Menlo, monospace',
-    fontSize: 13,
-    lineHeight: 1.3,
+    fontSize,
+    lineHeight,
     cursorBlink: true,
     cursorStyle: 'bar',
     allowProposedApi: true,
@@ -63,67 +87,103 @@ function getOrCreateTerminal(tabId: string): CachedTerminal {
   terminal.loadAddon(serializeAddon)
 
   const entry: CachedTerminal = { terminal, fitAddon, serializeAddon, spawned: false }
-  terminalCache.set(tabId, entry)
+  terminalCache.set(paneId, entry)
   return entry
 }
 
-export function disposeTerminal(tabId: string): void {
-  const cached = terminalCache.get(tabId)
-  if (cached) {
-    cached.terminal.dispose()
-    terminalCache.delete(tabId)
+// Apply display-setting changes to every live terminal without restart.
+// Called by the store's setFontSize/setLineHeight.
+export function applyDisplaySettings(fontSize: number, lineHeight: number): void {
+  for (const [paneId, cached] of terminalCache) {
+    cached.terminal.options.fontSize = fontSize
+    cached.terminal.options.lineHeight = lineHeight
+    // Refit only visible terminals; hidden ones refit when shown
+    const el = cached.terminal.element
+    if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
+      cached.fitAddon.fit()
+      const dims = cached.fitAddon.proposeDimensions()
+      if (dims) {
+        window.api.ptyResize(paneId, dims.cols, dims.rows)
+      }
+    }
   }
 }
 
-export function getScrollback(tabId: string): string {
-  const cached = terminalCache.get(tabId)
+export function disposeTerminal(paneId: string): void {
+  const cached = terminalCache.get(paneId)
+  if (cached) {
+    detachWebgl(cached)
+    cached.terminal.dispose()
+    terminalCache.delete(paneId)
+  }
+}
+
+export function getScrollback(paneId: string): string {
+  const cached = terminalCache.get(paneId)
   if (!cached) return ''
   return cached.serializeAddon.serialize({ scrollback: 1000 })
 }
 
-export function getTerminalDimensions(tabId: string): { cols: number; rows: number } {
-  const cached = terminalCache.get(tabId)
+export function getTerminalDimensions(paneId: string): { cols: number; rows: number } {
+  const cached = terminalCache.get(paneId)
   if (!cached) return { cols: 80, rows: 24 }
   return { cols: cached.terminal.cols, rows: cached.terminal.rows }
 }
 
 interface TerminalPanelProps {
-  tabId: string
+  paneId: string
   cwd: string
   isVisible: boolean
+  /** Focused pane within the visible tab (receives keyboard focus + WebGL) */
+  isFocused: boolean
+  /** Whether the tab shows multiple panes (adds the focus ring treatment) */
+  showFocusRing: boolean
+  onFocusRequest: () => void
+  /** Extra grid-placement styles from the pane layout */
+  style?: React.CSSProperties
 }
 
-export function TerminalPanel({ tabId, cwd, isVisible }: TerminalPanelProps) {
+export function TerminalPanel({
+  paneId,
+  cwd,
+  isVisible,
+  isFocused,
+  showFocusRing,
+  onFocusRequest,
+  style
+}: TerminalPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const attachedRef = useRef(false)
 
-  // Open terminal in DOM on first visible mount
+  // Open terminal in DOM on first mount
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    const cached = getOrCreateTerminal(tabId)
+    const cached = getOrCreateTerminal(paneId)
     const { terminal, fitAddon } = cached
 
-    // Only open into DOM once
+    // Attach to DOM once per component instance. If the terminal was already
+    // opened elsewhere (pane moved between tabs via merge/pop-out), re-parent
+    // the existing element instead of calling open() twice.
     if (!attachedRef.current) {
-      terminal.open(container)
+      if (terminal.element) {
+        container.appendChild(terminal.element)
+        // Renderer state is stale after a DOM move; rebuild WebGL on the
+        // visibility effect below
+        detachWebgl(cached)
+      } else {
+        terminal.open(container)
+
+        // Restore scrollback from previous session
+        const savedScrollback = restoredScrollbacks.get(paneId)
+        if (savedScrollback) {
+          terminal.resize(savedScrollback.cols, savedScrollback.rows)
+          terminal.write(savedScrollback.data)
+          restoredScrollbacks.delete(paneId) // Consume once
+        }
+      }
       attachedRef.current = true
-
-      // Restore scrollback from previous session
-      const savedScrollback = restoredScrollbacks.get(tabId)
-      if (savedScrollback) {
-        terminal.resize(savedScrollback.cols, savedScrollback.rows)
-        terminal.write(savedScrollback.data)
-        restoredScrollbacks.delete(tabId) // Consume once
-      }
-
-      // Try WebGL renderer (falls back silently)
-      try {
-        terminal.loadAddon(new WebglAddon())
-      } catch {
-        // Canvas renderer is fine
-      }
 
       // Initial fit
       requestAnimationFrame(() => {
@@ -134,42 +194,34 @@ export function TerminalPanel({ tabId, cwd, isVisible }: TerminalPanelProps) {
     // Spawn pty if not yet spawned
     if (!cached.spawned) {
       cached.spawned = true
-      window.api.ptySpawn(tabId, cwd).then(() => {
+      window.api.ptySpawn(paneId, cwd).then(() => {
         // Send initial resize after spawn
         const dims = fitAddon.proposeDimensions()
         if (dims) {
-          window.api.ptyResize(tabId, dims.cols, dims.rows)
-        }
-        // Send any queued command (e.g. from skill button that triggered folder pick)
-        const pending = useAppStore.getState().clearTabPendingCommand(tabId)
-        if (pending) {
-          // Small delay to let shell prompt render
-          setTimeout(() => {
-            window.api.ptyWrite(tabId, `${pending}\r`)
-          }, 300)
+          window.api.ptyResize(paneId, dims.cols, dims.rows)
         }
       })
     }
 
     // Wire input: keystrokes → pty
     const dataDisposable = terminal.onData((data) => {
-      window.api.ptyWrite(tabId, data)
+      window.api.ptyWrite(paneId, data)
     })
 
     // Wire output: pty → terminal (runs even when hidden)
     const cleanupData = window.api.onPtyData((id, data) => {
-      if (id === tabId) {
+      if (id === paneId) {
         terminal.write(data)
       }
     })
 
-    // ResizeObserver for fit
+    // ResizeObserver for fit (also fires when panes are added/removed)
     const resizeObserver = new ResizeObserver(() => {
-      if (isVisible && container.offsetWidth > 0 && container.offsetHeight > 0) {
+      if (container.offsetWidth > 0 && container.offsetHeight > 0) {
         fitAddon.fit()
         const dims = fitAddon.proposeDimensions()
         if (dims) {
-          window.api.ptyResize(tabId, dims.cols, dims.rows)
+          window.api.ptyResize(paneId, dims.cols, dims.rows)
         }
       }
     })
@@ -180,31 +232,56 @@ export function TerminalPanel({ tabId, cwd, isVisible }: TerminalPanelProps) {
       cleanupData()
       resizeObserver.disconnect()
     }
-  }, [tabId, cwd])
+  }, [paneId, cwd])
 
-  // Re-fit when visibility changes
+  // Visibility: WebGL context + re-fit
   useEffect(() => {
-    if (!isVisible) return
-    const cached = terminalCache.get(tabId)
+    const cached = terminalCache.get(paneId)
     if (!cached) return
 
+    if (!isVisible) {
+      detachWebgl(cached)
+      return
+    }
+
+    attachWebgl(cached)
     requestAnimationFrame(() => {
       cached.fitAddon.fit()
       const dims = cached.fitAddon.proposeDimensions()
       if (dims) {
-        window.api.ptyResize(tabId, dims.cols, dims.rows)
+        window.api.ptyResize(paneId, dims.cols, dims.rows)
       }
+    })
+  }, [isVisible, paneId])
+
+  // Keyboard focus follows the focused pane
+  useEffect(() => {
+    if (!isVisible || !isFocused) return
+    const cached = terminalCache.get(paneId)
+    if (!cached) return
+    requestAnimationFrame(() => {
       cached.terminal.focus()
     })
-  }, [isVisible, tabId])
+  }, [isVisible, isFocused, paneId])
 
   return (
     <div
       ref={containerRef}
-      className="flex-1 min-h-0 overflow-hidden"
+      className="flex-1 min-h-0 min-w-0 overflow-hidden"
       style={{
         display: isVisible ? 'block' : 'none',
-        backgroundColor: '#0e0e10'
+        backgroundColor: '#0e0e10',
+        ...(showFocusRing
+          ? {
+              boxShadow: isFocused
+                ? 'inset 0 0 0 1px #c6eb5266'
+                : 'inset 0 0 0 1px #27272a',
+            }
+          : {}),
+        ...style
+      }}
+      onMouseDownCapture={() => {
+        if (!isFocused) onFocusRequest()
       }}
     />
   )

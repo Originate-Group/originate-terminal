@@ -1,23 +1,49 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
-import { getScrollback, getTerminalDimensions } from '@/components/terminal/TerminalPanel'
+import { getScrollback, getTerminalDimensions, applyDisplaySettings } from '@/components/terminal/TerminalPanel'
 import type { SoundId } from '@/lib/notification-sound'
 
 export const DEFAULT_ROOT = '~/Code'
 
+export const MAX_PANES = 4
+
 // Scrollback data from a previous session, consumed once by TerminalPanel on mount
 export const restoredScrollbacks = new Map<string, { data: string; cols: number; rows: number }>()
+
+export type AgentId = 'claude' | 'codex' | 'gemini' | 'aider'
+
+export interface Pane {
+  id: string // pty + terminal cache key
+  cwd?: string
+  ptyExited: boolean
+  /** AI CLI currently running in this pane (detected from the pty's process tree) */
+  agent?: AgentId | null
+}
 
 export interface Tab {
   id: string
   label: string
-  cwd?: string
+  panes: Pane[]
+  activePaneId: string
+  splitDirection: 'row' | 'column'
   sidebarRoot: string
   hasActivity: boolean
   isBusy: boolean
-  ptyExited: boolean
-  pendingCommand?: string
   notificationSound?: SoundId
+}
+
+export function getActivePane(tab: Tab): Pane {
+  return tab.panes.find((p) => p.id === tab.activePaneId) ?? tab.panes[0]
+}
+
+/** A tab "has a terminal" if any pane has a working directory */
+export function tabHasTerminal(tab: Tab): boolean {
+  return tab.panes.some((p) => p.cwd)
+}
+
+/** A tab is "running" if any pane has a live (non-exited) pty */
+export function tabHasRunningPty(tab: Tab): boolean {
+  return tab.panes.some((p) => p.cwd && !p.ptyExited)
 }
 
 interface AppState {
@@ -37,9 +63,20 @@ interface AppState {
   setTabHasActivity: (tabId: string, hasActivity: boolean) => void
   setTabBusy: (tabId: string, busy: boolean) => void
   setTabNotificationSound: (tabId: string, sound: SoundId) => void
-  setTabPtyExited: (tabId: string) => void
-  setTabPendingCommand: (tabId: string, command: string) => void
-  clearTabPendingCommand: (tabId: string) => string | undefined
+
+  // Panes
+  splitPane: (tabId: string, direction: 'row' | 'column') => void
+  closePane: (tabId: string, paneId: string) => void
+  setActivePane: (tabId: string, paneId: string) => void
+  findTabByPaneId: (paneId: string) => Tab | undefined
+  setPanePtyExited: (paneId: string) => void
+  markPaneBusy: (paneId: string) => void
+  markPaneActivity: (paneId: string) => void
+  setPaneAgent: (paneId: string, agent: AgentId | null) => void
+  /** Move all of a tab's terminals into another tab's split grid (Chrome-style split view) */
+  mergeTabIntoTab: (sourceTabId: string, targetTabId: string) => void
+  /** Move a pane out of a split into its own tab */
+  popPaneToTab: (tabId: string, paneId: string) => void
 
   // Per-tab sidebar state
   sidebarExpandedPaths: Record<string, string[]>
@@ -48,16 +85,6 @@ interface AppState {
   // Sidebar
   sidebarOpen: boolean
   toggleSidebar: () => void
-
-  // Command panel (right side)
-  commandPanelOpen: boolean
-  toggleCommandPanel: () => void
-
-  // Dashboard
-  clients: ClientStatus[]
-  setClients: (clients: ClientStatus[]) => void
-  expandedDepartments: Record<string, boolean>
-  toggleDepartment: (key: string) => void
 
   // Settings
   settingsOpen: boolean
@@ -76,20 +103,40 @@ interface AppState {
   notificationSound: SoundId
   setNotificationVolume: (volume: number) => void
   setNotificationSound: (sound: SoundId) => void
+
+  // Display settings
+  fontSize: number
+  lineHeight: number
+  setFontSize: (size: number) => void
+  setLineHeight: (height: number) => void
+}
+
+function makePane(partial?: Partial<Pane>): Pane {
+  return {
+    id: partial?.id ?? crypto.randomUUID(),
+    cwd: partial?.cwd,
+    ptyExited: false
+  }
 }
 
 function makeTab(partial?: Partial<Tab>): Tab {
+  const panes = partial?.panes?.length ? partial.panes : [makePane({ id: partial?.id })]
   return {
     id: partial?.id ?? crypto.randomUUID(),
     label: partial?.label ?? 'New Tab',
-    cwd: partial?.cwd,
+    panes,
+    activePaneId: partial?.activePaneId ?? panes[0].id,
+    splitDirection: partial?.splitDirection ?? 'row',
     sidebarRoot: partial?.sidebarRoot ?? DEFAULT_ROOT,
     hasActivity: false,
-    isBusy: false,
-    ptyExited: false,
-    pendingCommand: partial?.pendingCommand
+    isBusy: false
   }
 }
+
+const FONT_SIZE_MIN = 9
+const FONT_SIZE_MAX = 24
+const LINE_HEIGHT_MIN = 1.0
+const LINE_HEIGHT_MAX = 2.0
 
 export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) => ({
   // CLI status
@@ -144,11 +191,18 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     }
   },
 
+  // Sets the cwd of the tab's ACTIVE pane (the welcome-tab "pick a folder" flow)
   setTabCwd: (tabId, cwd) =>
     set((state) => ({
       tabs: state.tabs.map((t) =>
         t.id === tabId
-          ? { ...t, cwd, label: cwd.split('/').filter(Boolean).pop() ?? cwd }
+          ? {
+              ...t,
+              label: cwd.split('/').filter(Boolean).pop() ?? cwd,
+              panes: t.panes.map((p) =>
+                p.id === t.activePaneId ? { ...p, cwd } : p
+              )
+            }
           : t
       ),
     })),
@@ -181,31 +235,158 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
       ),
     })),
 
-  setTabPtyExited: (tabId) =>
-    set((state) => ({
-      tabs: state.tabs.map((t) =>
-        t.id === tabId ? { ...t, ptyExited: true } : t
-      ),
-    })),
-
-  setTabPendingCommand: (tabId, command) =>
-    set((state) => ({
-      tabs: state.tabs.map((t) =>
-        t.id === tabId ? { ...t, pendingCommand: command } : t
-      ),
-    })),
-
-  clearTabPendingCommand: (tabId) => {
+  // Panes
+  splitPane: (tabId, direction) => {
     const tab = get().tabs.find((t) => t.id === tabId)
-    const cmd = tab?.pendingCommand
-    if (cmd) {
-      set((state) => ({
-        tabs: state.tabs.map((t) =>
-          t.id === tabId ? { ...t, pendingCommand: undefined } : t
-        ),
-      }))
+    if (!tab || tab.panes.length >= MAX_PANES) return
+    const source = getActivePane(tab)
+    if (!source.cwd) return // nothing to split from (welcome tab)
+
+    const newPane = makePane({ cwd: source.cwd })
+    const sourceIndex = tab.panes.findIndex((p) => p.id === source.id)
+    const panes = [...tab.panes]
+    panes.splice(sourceIndex + 1, 0, newPane)
+
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              panes,
+              activePaneId: newPane.id,
+              // First split decides the axis; later splits keep it
+              splitDirection: t.panes.length === 1 ? direction : t.splitDirection
+            }
+          : t
+      )
+    }))
+  },
+
+  closePane: (tabId, paneId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        if (t.id !== tabId || t.panes.length <= 1) return t
+        const panes = t.panes.filter((p) => p.id !== paneId)
+        return {
+          ...t,
+          panes,
+          activePaneId: t.activePaneId === paneId ? panes[0].id : t.activePaneId
+        }
+      })
+    })),
+
+  setActivePane: (tabId, paneId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId && t.activePaneId !== paneId ? { ...t, activePaneId: paneId } : t
+      )
+    })),
+
+  findTabByPaneId: (paneId) =>
+    get().tabs.find((t) => t.panes.some((p) => p.id === paneId)),
+
+  setPanePtyExited: (paneId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.panes.some((p) => p.id === paneId)
+          ? {
+              ...t,
+              panes: t.panes.map((p) =>
+                p.id === paneId ? { ...p, ptyExited: true } : p
+              )
+            }
+          : t
+      )
+    })),
+
+  markPaneBusy: (paneId) => {
+    const tab = get().findTabByPaneId(paneId)
+    if (tab && !tab.isBusy) get().setTabBusy(tab.id, true)
+  },
+
+  markPaneActivity: (paneId) => {
+    const tab = get().findTabByPaneId(paneId)
+    if (tab) {
+      get().setTabBusy(tab.id, false)
+      get().setTabHasActivity(tab.id, true)
     }
-    return cmd
+  },
+
+  setPaneAgent: (paneId, agent) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.panes.some((p) => p.id === paneId)
+          ? {
+              ...t,
+              panes: t.panes.map((p) => (p.id === paneId ? { ...p, agent } : p))
+            }
+          : t
+      )
+    })),
+
+  mergeTabIntoTab: (sourceTabId, targetTabId) => {
+    if (sourceTabId === targetTabId) return
+    const state = get()
+    const source = state.tabs.find((t) => t.id === sourceTabId)
+    const target = state.tabs.find((t) => t.id === targetTabId)
+    if (!source || !target) return
+
+    const movingPanes = source.panes.filter((p) => p.cwd)
+    if (!movingPanes.length) return
+    const targetPanes = target.panes.filter((p) => p.cwd)
+    if (targetPanes.length + movingPanes.length > MAX_PANES) return
+
+    const { [sourceTabId]: _, ...remainingPaths } = state.sidebarExpandedPaths
+
+    set((s) => ({
+      tabs: s.tabs
+        .filter((t) => t.id !== sourceTabId)
+        .map((t) =>
+          t.id === targetTabId
+            ? {
+                ...t,
+                panes: [...targetPanes, ...movingPanes],
+                activePaneId: movingPanes[0].id,
+                label: targetPanes.length ? `${t.label} + ${source.label}` : source.label
+              }
+            : t
+        ),
+      activeTabId: targetTabId,
+      sidebarExpandedPaths: remainingPaths
+    }))
+  },
+
+  popPaneToTab: (tabId, paneId) => {
+    const state = get()
+    const tab = state.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    const pane = tab.panes.find((p) => p.id === paneId)
+    if (!pane?.cwd) return
+    if (tab.panes.filter((p) => p.cwd).length <= 1) return
+
+    const remaining = tab.panes.filter((p) => p.id !== paneId)
+    const folderName = pane.cwd.split('/').filter(Boolean).pop() ?? pane.cwd
+    const newTab = makeTab({
+      label: folderName,
+      panes: [pane],
+      activePaneId: pane.id,
+      sidebarRoot: tab.sidebarRoot
+    })
+
+    const index = state.tabs.findIndex((t) => t.id === tabId)
+    const tabs = [...state.tabs]
+    tabs[index] = {
+      ...tab,
+      panes: remaining,
+      activePaneId: tab.activePaneId === paneId ? remaining[0].id : tab.activePaneId,
+      // Back to a single pane: label reverts to that pane's folder
+      label:
+        remaining.length === 1 && remaining[0].cwd
+          ? remaining[0].cwd.split('/').filter(Boolean).pop()!
+          : tab.label
+    }
+    tabs.splice(index + 1, 0, newTab)
+    set({ tabs, activeTabId: newTab.id })
   },
 
   // Per-tab sidebar expanded paths
@@ -228,22 +409,6 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   // Sidebar
   sidebarOpen: true,
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
-
-  // Command panel
-  commandPanelOpen: false,
-  toggleCommandPanel: () => set((state) => ({ commandPanelOpen: !state.commandPanelOpen })),
-
-  // Dashboard
-  clients: [],
-  setClients: (clients) => set({ clients }),
-  expandedDepartments: {},
-  toggleDepartment: (key) =>
-    set((state) => ({
-      expandedDepartments: {
-        ...state.expandedDepartments,
-        [key]: !state.expandedDepartments[key]
-      }
-    })),
 
   // Settings
   settingsOpen: false,
@@ -271,6 +436,28 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     localStorage.setItem('notification-sound', sound)
     set({ notificationSound: sound })
   },
+
+  // Display settings (persisted to localStorage)
+  fontSize: (() => {
+    const stored = Number(localStorage.getItem('display-font-size'))
+    return stored >= FONT_SIZE_MIN && stored <= FONT_SIZE_MAX ? stored : 13
+  })(),
+  lineHeight: (() => {
+    const stored = Number(localStorage.getItem('display-line-height'))
+    return stored >= LINE_HEIGHT_MIN && stored <= LINE_HEIGHT_MAX ? stored : 1.3
+  })(),
+  setFontSize: (size) => {
+    const clamped = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(size)))
+    localStorage.setItem('display-font-size', String(clamped))
+    set({ fontSize: clamped })
+    applyDisplaySettings(clamped, get().lineHeight)
+  },
+  setLineHeight: (height) => {
+    const clamped = Math.min(LINE_HEIGHT_MAX, Math.max(LINE_HEIGHT_MIN, Math.round(height * 10) / 10))
+    localStorage.setItem('display-line-height', String(clamped))
+    set({ lineHeight: clamped })
+    applyDisplaySettings(get().fontSize, clamped)
+  },
 })))
 
 // --- Session persistence (module-level, NOT inside Zustand store) ---
@@ -278,16 +465,23 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
 export function getSessionSnapshot(): SessionData {
   const state = useAppStore.getState()
   return {
-    version: 1,
+    version: 2,
     tabs: state.tabs
-      .filter(tab => tab.cwd)
+      .filter(tabHasTerminal)
       .map(tab => ({
         id: tab.id,
         label: tab.label,
-        cwd: tab.cwd!,
         sidebarRoot: tab.sidebarRoot,
-        scrollback: getScrollback(tab.id),
-        ...getTerminalDimensions(tab.id),
+        splitDirection: tab.splitDirection,
+        activePaneId: tab.activePaneId,
+        panes: tab.panes
+          .filter(p => p.cwd)
+          .map(p => ({
+            id: p.id,
+            cwd: p.cwd!,
+            scrollback: getScrollback(p.id),
+            ...getTerminalDimensions(p.id),
+          })),
       })),
     activeTabId: state.activeTabId,
     sidebarExpandedPaths: state.sidebarExpandedPaths,
@@ -297,27 +491,47 @@ export function getSessionSnapshot(): SessionData {
 export function restoreFromSnapshot(data: SessionData): void {
   if (!data.tabs.length) return
 
-  const tabs: Tab[] = data.tabs.map(st => ({
-    id: st.id,
-    label: st.label,
-    cwd: st.cwd,
-    sidebarRoot: st.sidebarRoot,
-    hasActivity: false,
-    isBusy: false,
-    ptyExited: false,
-  }))
-
-  // Populate scrollback map for TerminalPanel to consume on mount
   restoredScrollbacks.clear()
-  for (const st of data.tabs) {
-    if (st.scrollback) {
-      restoredScrollbacks.set(st.id, {
-        data: st.scrollback,
-        cols: st.cols,
-        rows: st.rows,
-      })
+
+  const tabs: Tab[] = data.tabs.map(st => {
+    // v2 format: panes array. v1 legacy: single cwd/scrollback on the tab itself.
+    const serializedPanes = st.panes?.length
+      ? st.panes
+      : st.cwd
+        ? [{ id: st.id, cwd: st.cwd, scrollback: st.scrollback ?? '', cols: st.cols ?? 80, rows: st.rows ?? 24 }]
+        : []
+
+    const panes: Pane[] = serializedPanes.map(sp => ({
+      id: sp.id,
+      cwd: sp.cwd,
+      ptyExited: false,
+    }))
+
+    for (const sp of serializedPanes) {
+      if (sp.scrollback) {
+        restoredScrollbacks.set(sp.id, {
+          data: sp.scrollback,
+          cols: sp.cols,
+          rows: sp.rows,
+        })
+      }
     }
-  }
+
+    const finalPanes = panes.length ? panes : [makePane({ id: st.id })]
+    return {
+      id: st.id,
+      label: st.label,
+      panes: finalPanes,
+      activePaneId:
+        st.activePaneId && finalPanes.some(p => p.id === st.activePaneId)
+          ? st.activePaneId
+          : finalPanes[0].id,
+      splitDirection: st.splitDirection ?? 'row',
+      sidebarRoot: st.sidebarRoot,
+      hasActivity: false,
+      isBusy: false,
+    }
+  })
 
   useAppStore.setState({
     tabs,

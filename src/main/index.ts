@@ -18,13 +18,11 @@ import { createMainWindow } from './window'
 import { createApplicationMenu } from './menu'
 import { checkClaudeCli } from './cli-check'
 import { PtyManager } from './pty-manager'
-import { StateWatcher } from './state-watcher'
 import { SidebarWatcher } from './sidebar-watcher'
 import { SessionStore } from './session-store'
 import { UpdateChecker } from './update-checker'
 
 let ptyManager: PtyManager | null = null
-let stateWatcher: StateWatcher | null = null
 let sidebarWatcher: SidebarWatcher | null = null
 let sessionStore: SessionStore | null = null
 let updateChecker: UpdateChecker | null = null
@@ -191,17 +189,6 @@ app.whenReady().then(async () => {
     shell.showItemInFolder(fullPath)
   })
 
-  // State watcher for dashboard
-  stateWatcher = new StateWatcher(win)
-
-  ipcMain.handle('dashboard:watch', async (_event, rootPath: string) => {
-    return stateWatcher!.watch(rootPath)
-  })
-
-  ipcMain.handle('dashboard:unwatch', async () => {
-    return stateWatcher!.unwatch()
-  })
-
   // Session persistence
   sessionStore = new SessionStore()
 
@@ -236,8 +223,8 @@ app.whenReady().then(async () => {
     ptyManager!.kill(tabId)
   })
 
-  ipcMain.on('pty:set-active-tab', (_event, tabId: string) => {
-    ptyManager!.setActiveTab(tabId)
+  ipcMain.on('pty:set-active-panes', (_event, paneIds: string[]) => {
+    ptyManager!.setActivePanes(paneIds)
   })
 
   // After renderer finishes loading, check CLI and push status
@@ -266,7 +253,6 @@ app.on('before-quit', (event) => {
     setTimeout(() => {
       if (updateChecker) updateChecker.stop()
       if (ptyManager) ptyManager.destroyAll()
-      if (stateWatcher) stateWatcher.destroy()
       if (sidebarWatcher) sidebarWatcher.destroy()
       app.quit()
     }, 500)
@@ -274,7 +260,6 @@ app.on('before-quit', (event) => {
     // Second pass (from setTimeout): allow quit, clean up
     if (updateChecker) updateChecker.stop()
     if (ptyManager) ptyManager.destroyAll()
-    if (stateWatcher) stateWatcher.destroy()
     if (sidebarWatcher) sidebarWatcher.destroy()
   }
 })
@@ -292,7 +277,6 @@ app.on('activate', () => {
 
     // Re-create managers for new window
     ptyManager = new PtyManager(win)
-    stateWatcher = new StateWatcher(win)
     sidebarWatcher = new SidebarWatcher(win)
     updateChecker = new UpdateChecker(win)
     updateChecker.start()

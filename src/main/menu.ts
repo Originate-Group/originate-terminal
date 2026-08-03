@@ -65,10 +65,14 @@ export function createApplicationMenu(win: BrowserWindow): void {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
-        ...(is.dev ? [{ role: 'toggleDevTools' as const }] : []),
-        { type: 'separator' },
+        ...(is.dev
+          ? [
+              { role: 'reload' as const },
+              { role: 'forceReload' as const },
+              { role: 'toggleDevTools' as const },
+              { type: 'separator' as const }
+            ]
+          : []),
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },

@@ -2,22 +2,37 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync, writeFile, renameSync, rename } from 'fs'
 import { join } from 'path'
 
-export interface SerializedTab {
+export interface SerializedPane {
   id: string
-  label: string
   cwd: string
-  sidebarRoot: string
   scrollback: string // from @xterm/addon-serialize
   cols: number // terminal dimensions at save time
   rows: number
 }
 
+export interface SerializedTab {
+  id: string
+  label: string
+  sidebarRoot: string
+  // v2 format
+  panes?: SerializedPane[]
+  activePaneId?: string
+  splitDirection?: 'row' | 'column'
+  // v1 legacy format (single terminal per tab)
+  cwd?: string
+  scrollback?: string
+  cols?: number
+  rows?: number
+}
+
 export interface SessionData {
-  version: 1
+  version: number
   tabs: SerializedTab[]
   activeTabId: string | null
   sidebarExpandedPaths: Record<string, string[]>
 }
+
+const SUPPORTED_VERSIONS = [1, 2]
 
 export class SessionStore {
   private filePath: string
@@ -32,7 +47,7 @@ export class SessionStore {
     try {
       const raw = readFileSync(this.filePath, 'utf-8')
       const data = JSON.parse(raw) as SessionData
-      if (data.version !== 1) return null
+      if (!SUPPORTED_VERSIONS.includes(data.version)) return null
       return data
     } catch {
       return null // File doesn't exist or is corrupt

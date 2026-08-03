@@ -7,35 +7,31 @@ export interface CliStatus {
   message?: string
 }
 
-export interface DepartmentStatus {
-  department: string
-  total: number
-  completed: number
-  currentPhase?: string
-  currentFocus?: string
-  label: string
-}
-
-export interface ClientStatus {
-  clientName: string
-  clientPath: string
-  departments: DepartmentStatus[]
-  hasRootState: boolean
-  rootPhase?: string
-}
-
-export interface SerializedTab {
+export interface SerializedPane {
   id: string
-  label: string
   cwd: string
-  sidebarRoot: string
   scrollback: string // from @xterm/addon-serialize
   cols: number // terminal dimensions at save time
   rows: number
 }
 
+export interface SerializedTab {
+  id: string
+  label: string
+  sidebarRoot: string
+  // v2 format
+  panes?: SerializedPane[]
+  activePaneId?: string
+  splitDirection?: 'row' | 'column'
+  // v1 legacy format (single terminal per tab)
+  cwd?: string
+  scrollback?: string
+  cols?: number
+  rows?: number
+}
+
 export interface SessionData {
-  version: 1
+  version: number
   tabs: SerializedTab[]
   activeTabId: string | null
   sidebarExpandedPaths: Record<string, string[]>
@@ -120,8 +116,8 @@ const api = {
   ptyKill: (tabId: string): Promise<void> =>
     ipcRenderer.invoke('pty:kill', tabId),
 
-  ptySetActiveTab: (tabId: string): void => {
-    ipcRenderer.send('pty:set-active-tab', tabId)
+  ptySetActivePanes: (paneIds: string[]): void => {
+    ipcRenderer.send('pty:set-active-panes', paneIds)
   },
 
   // PTY events (main -> renderer)
@@ -159,17 +155,12 @@ const api = {
     }
   },
 
-  // Dashboard
-  dashboardWatch: (rootPath: string): Promise<ClientStatus[]> =>
-    ipcRenderer.invoke('dashboard:watch', rootPath),
-
-  dashboardUnwatch: (): Promise<void> => ipcRenderer.invoke('dashboard:unwatch'),
-
-  onDashboardUpdate: (callback: (clients: ClientStatus[]) => void): (() => void) => {
-    const handler = (_event: unknown, clients: ClientStatus[]): void => callback(clients)
-    ipcRenderer.on('dashboard:update', handler)
+  onPtyAgent: (callback: (paneId: string, agent: string | null) => void): (() => void) => {
+    const handler = (_event: unknown, paneId: string, agent: string | null): void =>
+      callback(paneId, agent)
+    ipcRenderer.on('pty:agent', handler)
     return () => {
-      ipcRenderer.removeListener('dashboard:update', handler)
+      ipcRenderer.removeListener('pty:agent', handler)
     }
   },
 

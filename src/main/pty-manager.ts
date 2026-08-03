@@ -1,5 +1,6 @@
 import * as pty from 'node-pty'
 import { BrowserWindow, app, Notification } from 'electron'
+import { execFile } from 'child_process'
 
 interface PtyInstance {
   proc: pty.IPty
@@ -23,6 +24,18 @@ const ANSI_RE = /[\u001B\u009B][[\]()#;?]*(?:(?:(?:(?:;[-a-zA-Z\d/#&.:=?%@~_])*|
 // Shell prompt detection: common prompt endings (tested against ANSI-stripped text)
 const PROMPT_RE = /[$#%>❯➜→➤»›]\s*$/
 
+// Known AI CLIs, detected from the shell's descendant processes. Order = priority
+// when several run in one pane. Each pattern matches the binary name at a path
+// or word boundary in the process command line ("/usr/local/bin/claude --resume",
+// "node /x/codex", but not "vim claude-notes.md").
+const AGENT_POLL_MS = 3000
+const AGENT_PATTERNS: Array<{ id: string; re: RegExp }> = [
+  { id: 'claude', re: /(^|[\s/])claude(\s|$)/ },
+  { id: 'codex', re: /(^|[\s/])codex(\s|$)/ },
+  { id: 'gemini', re: /(^|[\s/])gemini(\s|$)/ },
+  { id: 'aider', re: /(^|[\s/])aider(\s|$)/ }
+]
+
 function getDefaultShell(): string {
   if (process.platform === 'win32') {
     return process.env.COMSPEC || 'powershell.exe'
@@ -33,35 +46,91 @@ function getDefaultShell(): string {
 export class PtyManager {
   private ptys = new Map<string, PtyInstance>()
   private win: BrowserWindow
-  private activeTabId: string | null = null
+  // Pane ids currently visible to the user (all panes of the active tab)
+  private activeIds = new Set<string>()
   // Track which tabs had activity while in background (for prompt detection)
   private wasRunning = new Set<string>()
   // Idle timers for slow-path background tab completion detection
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   // Cooldown: suppress repeated notifications for the same tab
   private cooldowns = new Map<string, number>()
+  // Last detected AI CLI per pane (null = plain shell)
+  private lastAgents = new Map<string, string | null>()
+  private agentPollTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(win: BrowserWindow) {
     this.win = win
+    this.agentPollTimer = setInterval(() => this.pollAgents(), AGENT_POLL_MS)
   }
 
-  setActiveTab(tabId: string): void {
-    this.activeTabId = tabId
-    // Clear activity flag when user switches to this tab
-    this.wasRunning.delete(tabId)
-    // Clear idle timer -- tab is no longer in background
-    const timer = this.idleTimers.get(tabId)
-    if (timer) {
-      clearTimeout(timer)
-      this.idleTimers.delete(tabId)
+  private pollAgents(): void {
+    if (this.ptys.size === 0 || this.win.isDestroyed()) return
+    execFile(
+      'ps',
+      ['-axo', 'pid=,ppid=,command='],
+      { maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || this.win.isDestroyed()) return
+        // Build parent → children map of every process
+        const children = new Map<number, Array<{ pid: number; command: string }>>()
+        for (const line of stdout.split('\n')) {
+          const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)
+          if (!m) continue
+          const entry = { pid: Number(m[1]), command: m[3] }
+          const ppid = Number(m[2])
+          const arr = children.get(ppid)
+          if (arr) arr.push(entry)
+          else children.set(ppid, [entry])
+        }
+        for (const [paneId, instance] of this.ptys) {
+          const agent = this.detectAgent(instance.proc.pid, children)
+          if (this.lastAgents.get(paneId) !== agent) {
+            this.lastAgents.set(paneId, agent)
+            this.win.webContents.send('pty:agent', paneId, agent)
+          }
+        }
+      }
+    )
+  }
+
+  private detectAgent(
+    shellPid: number,
+    children: Map<number, Array<{ pid: number; command: string }>>
+  ): string | null {
+    const commands: string[] = []
+    const queue = [shellPid]
+    while (queue.length) {
+      const pid = queue.shift()!
+      for (const child of children.get(pid) ?? []) {
+        commands.push(child.command)
+        queue.push(child.pid)
+      }
     }
-    // Clear rolling buffer -- no longer need background detection for this tab
-    const instance = this.ptys.get(tabId)
-    if (instance) {
-      instance.rollingBuffer = ''
+    for (const { id, re } of AGENT_PATTERNS) {
+      if (commands.some((c) => re.test(c))) return id
     }
-    // Clear cooldown when user visits the tab
-    this.cooldowns.delete(tabId)
+    return null
+  }
+
+  setActivePanes(paneIds: string[]): void {
+    this.activeIds = new Set(paneIds)
+    for (const paneId of paneIds) {
+      // Clear activity flag when user switches to this pane's tab
+      this.wasRunning.delete(paneId)
+      // Clear idle timer -- pane is no longer in background
+      const timer = this.idleTimers.get(paneId)
+      if (timer) {
+        clearTimeout(timer)
+        this.idleTimers.delete(paneId)
+      }
+      // Clear rolling buffer -- no longer need background detection for this pane
+      const instance = this.ptys.get(paneId)
+      if (instance) {
+        instance.rollingBuffer = ''
+      }
+      // Clear cooldown when user visits the pane
+      this.cooldowns.delete(paneId)
+    }
   }
 
   spawn(tabId: string, cwd: string): void {
@@ -94,7 +163,7 @@ export class PtyManager {
       instance.buffer += data
 
       // Background tab detection
-      if (tabId !== this.activeTabId) {
+      if (!this.activeIds.has(tabId)) {
         this.wasRunning.add(tabId)
 
         // Skip detection during spawn grace period (shell init produces prompt)
@@ -139,7 +208,7 @@ export class PtyManager {
         if (existingTimer) clearTimeout(existingTimer)
 
         const idleTimer = setTimeout(() => {
-          if (this.wasRunning.has(tabId) && tabId !== this.activeTabId) {
+          if (this.wasRunning.has(tabId) && !this.activeIds.has(tabId)) {
             console.log(
               '[pty-notify] activity detected for tab',
               tabId,
@@ -194,6 +263,7 @@ export class PtyManager {
       this.idleTimers.delete(tabId)
     }
     this.cooldowns.delete(tabId)
+    this.lastAgents.delete(tabId)
   }
 
   destroyAll(): void {
@@ -208,6 +278,11 @@ export class PtyManager {
     }
     this.idleTimers.clear()
     this.cooldowns.clear()
+    this.lastAgents.clear()
+    if (this.agentPollTimer) {
+      clearInterval(this.agentPollTimer)
+      this.agentPollTimer = null
+    }
   }
 
   private notifyActivity(tabId: string): void {

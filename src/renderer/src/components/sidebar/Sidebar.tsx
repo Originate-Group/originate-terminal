@@ -9,8 +9,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAppStore, DEFAULT_ROOT } from '@/stores/app-store'
-import { ClientDashboard } from './ClientDashboard'
+import { useAppStore, DEFAULT_ROOT, getActivePane } from '@/stores/app-store'
 import { FolderItem, childrenCache, type TreeNode } from './FolderItem'
 import { InlineRenameInput } from './InlineRenameInput'
 
@@ -29,9 +28,6 @@ export function Sidebar() {
   const sidebarExpandedPaths = useAppStore((s) => s.sidebarExpandedPaths)
   const expandedPathsArr = (activeTabId && sidebarExpandedPaths[activeTabId]) || EMPTY_PATHS
   const expandedPaths = useMemo(() => new Set(expandedPathsArr), [expandedPathsArr])
-
-  const clients = useAppStore((s) => s.clients)
-  const setClients = useAppStore((s) => s.setClients)
 
   const showHiddenFiles = useAppStore((s) => s.showHiddenFiles)
   const toggleHiddenFiles = useAppStore((s) => s.toggleHiddenFiles)
@@ -59,37 +55,6 @@ export function Sidebar() {
     },
     [rootPath, showHiddenFiles]
   )
-
-  // Dashboard watch/unwatch lifecycle
-  useEffect(() => {
-    let cancelled = false
-
-    async function startWatching() {
-      try {
-        const result = await window.api.dashboardWatch(rootPath)
-        if (!cancelled) {
-          setClients(result)
-        }
-      } catch (err) {
-        console.error('Dashboard watch failed:', err)
-      }
-    }
-
-    startWatching()
-
-    // Listen for real-time updates
-    const cleanup = window.api.onDashboardUpdate((updatedClients) => {
-      if (!cancelled) {
-        setClients(updatedClients)
-      }
-    })
-
-    return () => {
-      cancelled = true
-      cleanup()
-      window.api.dashboardUnwatch()
-    }
-  }, [rootPath, setClients])
 
   // Load root entries on mount and when rootPath changes
   useEffect(() => {
@@ -141,7 +106,7 @@ export function Sidebar() {
       if (!activeTabId) return
       const { tabs } = useAppStore.getState()
       const tab = tabs.find((t) => t.id === activeTabId)
-      if (tab && !tab.cwd) {
+      if (tab && !getActivePane(tab).cwd) {
         useAppStore.getState().setTabCwd(activeTabId, path)
       }
     },
@@ -232,22 +197,6 @@ export function Sidebar() {
           />
         ))}
       </div>
-
-      {/* Dashboard section */}
-      {clients.length === 1 && (
-        <div
-          className="border-t border-sidebar-border overflow-y-auto"
-          style={{ maxHeight: '40%' }}
-        >
-          <div className="py-2 px-2">
-            <ClientDashboard
-              clientName={clients[0].clientName}
-              departments={clients[0].departments}
-              rootPhase={clients[0].rootPhase}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Collapse toggle */}
       <div className="px-2 py-2 border-t border-sidebar-border">

@@ -1,4 +1,4 @@
-import { Volume2, Play, X } from 'lucide-react'
+import { Volume2, Play, X, Type, Minus, Plus } from 'lucide-react'
 import { useAppStore } from '@/stores/app-store'
 import { cn } from '@/lib/utils'
 import { SOUND_OPTIONS, playNotificationSound } from '@/lib/notification-sound'
@@ -12,6 +12,10 @@ export function NotificationSettings() {
   const setVolume = useAppStore((s) => s.setNotificationVolume)
   const sound = useAppStore((s) => s.notificationSound)
   const setSound = useAppStore((s) => s.setNotificationSound)
+  const fontSize = useAppStore((s) => s.fontSize)
+  const setFontSize = useAppStore((s) => s.setFontSize)
+  const lineHeight = useAppStore((s) => s.lineHeight)
+  const setLineHeight = useAppStore((s) => s.setLineHeight)
 
   const preview = (soundId: SoundId) => {
     playNotificationSound(volume, soundId)
@@ -52,6 +56,49 @@ export function NotificationSettings() {
         {/* Body */}
         <div className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-6">
+            {/* Terminal display */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium text-sidebar-foreground flex items-center gap-2">
+                <Type className="size-4 text-muted-foreground" />
+                Terminal Display
+              </label>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-sidebar-foreground">Font size</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setFontSize(fontSize - 1)}
+                    className="h-6 w-6 flex items-center justify-center rounded-md bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                    title="Decrease font size"
+                  >
+                    <Minus className="size-3" />
+                  </button>
+                  <span className="text-sm text-muted-foreground font-mono w-8 text-center">{fontSize}px</span>
+                  <button
+                    onClick={() => setFontSize(fontSize + 1)}
+                    className="h-6 w-6 flex items-center justify-center rounded-md bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                    title="Increase font size"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-sidebar-foreground">Line height</span>
+                  <span className="text-sm text-muted-foreground font-mono">{lineHeight.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={2.0}
+                  step={0.1}
+                  value={lineHeight}
+                  onChange={(e) => setLineHeight(Number(e.target.value))}
+                  className="w-full h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-accent [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent [&::-webkit-slider-thumb]:cursor-pointer"
+                />
+              </div>
+            </div>
+
             {/* Volume slider */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">

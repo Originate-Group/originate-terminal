@@ -5,35 +5,31 @@ export interface CliStatus {
   message?: string
 }
 
-export interface DepartmentStatus {
-  department: string
-  total: number
-  completed: number
-  currentPhase?: string
-  currentFocus?: string
-  label: string
-}
-
-export interface ClientStatus {
-  clientName: string
-  clientPath: string
-  departments: DepartmentStatus[]
-  hasRootState: boolean
-  rootPhase?: string
-}
-
-export interface SerializedTab {
+export interface SerializedPane {
   id: string
-  label: string
   cwd: string
-  sidebarRoot: string
   scrollback: string
   cols: number
   rows: number
 }
 
+export interface SerializedTab {
+  id: string
+  label: string
+  sidebarRoot: string
+  // v2 format
+  panes?: SerializedPane[]
+  activePaneId?: string
+  splitDirection?: 'row' | 'column'
+  // v1 legacy format (single terminal per tab)
+  cwd?: string
+  scrollback?: string
+  cols?: number
+  rows?: number
+}
+
 export interface SessionData {
-  version: 1
+  version: number
   tabs: SerializedTab[]
   activeTabId: string | null
   sidebarExpandedPaths: Record<string, string[]>
@@ -74,18 +70,14 @@ export interface ElectronAPI {
   ptyWrite: (tabId: string, data: string) => void
   ptyResize: (tabId: string, cols: number, rows: number) => void
   ptyKill: (tabId: string) => Promise<void>
-  ptySetActiveTab: (tabId: string) => void
+  ptySetActivePanes: (paneIds: string[]) => void
 
   // PTY events (main -> renderer)
   onPtyData: (callback: (tabId: string, data: string) => void) => () => void
   onPtyExit: (callback: (tabId: string, exitCode: number) => void) => () => void
   onPtyActivity: (callback: (tabId: string) => void) => () => void
   onPtyBusy: (callback: (tabId: string) => void) => () => void
-
-  // Dashboard
-  dashboardWatch: (rootPath: string) => Promise<ClientStatus[]>
-  dashboardUnwatch: () => Promise<void>
-  onDashboardUpdate: (callback: (clients: ClientStatus[]) => void) => () => void
+  onPtyAgent: (callback: (paneId: string, agent: string | null) => void) => () => void
 
   // Session persistence
   sessionSave: (data: SessionData) => Promise<void>

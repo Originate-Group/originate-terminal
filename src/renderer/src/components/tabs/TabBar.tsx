@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { X, Plus, Volume2, Check } from 'lucide-react'
-import { useAppStore } from '@/stores/app-store'
+import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight, Sparkles, Hexagon, Sparkle, Zap } from 'lucide-react'
+import { useAppStore, tabHasTerminal, tabHasRunningPty, MAX_PANES } from '@/stores/app-store'
+import type { AgentId, Tab } from '@/stores/app-store'
 import { playNotificationSound, SOUND_OPTIONS } from '@/lib/notification-sound'
 import type { SoundId } from '@/lib/notification-sound'
 import { disposeTerminal } from '@/components/terminal/TerminalPanel'
@@ -18,7 +19,7 @@ export function confirmAndCloseTab(tabId: string): void {
   const tab = useAppStore.getState().tabs.find((t) => t.id === tabId)
   if (!tab) return
   // If the tab has no terminal, close immediately
-  if (!tab.cwd) {
+  if (!tabHasTerminal(tab)) {
     useAppStore.getState().closeTab(tabId)
     return
   }
@@ -26,9 +27,41 @@ export function confirmAndCloseTab(tabId: string): void {
   // This is handled via state in the TabBar component
 }
 
+const AGENT_BADGES: Record<AgentId, { icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; color: string; label: string }> = {
+  claude: { icon: Sparkles, color: '#D97757', label: 'Claude Code' },
+  codex: { icon: Hexagon, color: '#10A37F', label: 'Codex' },
+  gemini: { icon: Sparkle, color: '#4285F4', label: 'Gemini CLI' },
+  aider: { icon: Zap, color: '#8B5CF6', label: 'Aider' }
+}
+
+function tabAgents(tab: Tab): AgentId[] {
+  const seen = new Set<AgentId>()
+  for (const pane of tab.panes) {
+    if (pane.agent) seen.add(pane.agent)
+  }
+  return [...seen]
+}
+
+function AgentBadge({ agent }: { agent: AgentId }) {
+  const badge = AGENT_BADGES[agent]
+  const Icon = badge.icon
+  return (
+    <Icon
+      className="size-3 shrink-0"
+      style={{ color: badge.color }}
+      aria-label={`${badge.label} running`}
+    />
+  )
+}
+
 function doCloseTab(tabId: string): void {
-  window.api.ptyKill(tabId)
-  disposeTerminal(tabId)
+  const tab = useAppStore.getState().tabs.find((t) => t.id === tabId)
+  if (tab) {
+    for (const pane of tab.panes) {
+      if (pane.cwd) window.api.ptyKill(pane.id)
+      disposeTerminal(pane.id)
+    }
+  }
   useAppStore.getState().closeTab(tabId)
 }
 
@@ -89,7 +122,7 @@ export function TabBar() {
     const tab = tabs.find((t) => t.id === id)
     if (!tab) return
     // If the tab has an active terminal, ask for confirmation
-    if (tab.cwd && !tab.ptyExited) {
+    if (tabHasRunningPty(tab)) {
       setClosingTabId(id)
       return
     }
@@ -129,6 +162,11 @@ export function TabBar() {
               {!isActive && !tab.hasActivity && !tab.isBusy && (
                 <span className="size-1.5 rounded-full bg-muted-foreground/40" />
               )}
+              {tabAgents(tab).map((agent) => (
+                <span key={agent} title={`${AGENT_BADGES[agent].label} running`} className="flex items-center">
+                  <AgentBadge agent={agent} />
+                </span>
+              ))}
               <span className="truncate max-w-32">{tab.label}</span>
               <span
                 className={`inline-flex items-center justify-center rounded-sm p-0.5 transition-opacity ${
@@ -159,16 +197,52 @@ export function TabBar() {
         </button>
       </div>
 
-      {/* Sound picker context menu */}
+      {/* Tab context menu */}
       {contextMenu && (() => {
         const menuTab = tabs.find(t => t.id === contextMenu.tabId)
         const currentSound = menuTab?.notificationSound ?? notificationSound
+        const activeTab = tabs.find(t => t.id === activeTabId)
+        const menuTabPaneCount = menuTab ? menuTab.panes.filter(p => p.cwd).length : 0
+        const activePaneCount = activeTab ? activeTab.panes.filter(p => p.cwd).length : 0
+        const canMerge =
+          !!menuTab &&
+          !!activeTab &&
+          menuTab.id !== activeTab.id &&
+          menuTabPaneCount > 0 &&
+          menuTabPaneCount + activePaneCount <= MAX_PANES
+        const canPopOut = menuTabPaneCount > 1
         return (
           <div
             ref={contextMenuRef}
             className="fixed z-50 min-w-48 rounded-md border border-border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
             style={{ left: contextMenu.x, top: contextMenu.y }}
           >
+            {canMerge && (
+              <button
+                className="flex items-center gap-2 w-full rounded-sm px-2 py-1.5 text-sm hover:bg-muted/50 transition-colors"
+                onClick={() => {
+                  useAppStore.getState().mergeTabIntoTab(contextMenu.tabId, activeTabId!)
+                  setContextMenu(null)
+                }}
+              >
+                <Columns2 className="size-3 text-muted-foreground" />
+                <span className="text-foreground">Split with current tab</span>
+              </button>
+            )}
+            {canPopOut && (
+              <button
+                className="flex items-center gap-2 w-full rounded-sm px-2 py-1.5 text-sm hover:bg-muted/50 transition-colors"
+                onClick={() => {
+                  const t = tabs.find(tb => tb.id === contextMenu.tabId)
+                  if (t) useAppStore.getState().popPaneToTab(t.id, t.activePaneId)
+                  setContextMenu(null)
+                }}
+              >
+                <SquareArrowOutUpRight className="size-3 text-muted-foreground" />
+                <span className="text-foreground">Pop focused pane to new tab</span>
+              </button>
+            )}
+            {(canMerge || canPopOut) && <div className="h-px bg-border my-1" />}
             <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
               <Volume2 className="size-3" />
               Notification Sound — {menuTab?.label ?? 'Tab'}
