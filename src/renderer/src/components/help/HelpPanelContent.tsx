@@ -31,7 +31,7 @@ const SECTIONS: { title: string; icon: React.ComponentType<{ className?: string 
     title: 'Tools',
     icon: ShieldCheck,
     items: [
-      { icon: ShieldCheck, label: 'Audit Tool', description: 'audit.weareoriginate.com', url: 'https://audit.weareoriginate.com' },
+      { icon: ShieldCheck, label: 'Audit Tool', description: 'weareoriginate.com/audit', url: 'https://weareoriginate.com/audit' },
     ]
   }
 ]

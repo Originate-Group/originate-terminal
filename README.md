@@ -33,8 +33,8 @@ A desktop terminal for running AI coding sessions across many projects at once. 
 Download the `.AppImage` from [Releases](../../releases/latest), then:
 
 ```bash
-chmod +x Originate-Terminal-*.AppImage
-./Originate-Terminal-*.AppImage
+chmod +x originate-terminal-*.AppImage
+./originate-terminal-*.AppImage
 ```
 
 ### Prerequisite: an AI CLI
