@@ -45,7 +45,7 @@ export function CliNotFound() {
             <div className="text-sm text-foreground">
               <p>Install Claude Code:</p>
               <code className="font-mono bg-muted px-2 py-0.5 rounded text-sm text-accent mt-1 inline-block">
-                npm install -g @anthropic-ai/claude-code
+                curl -fsSL https://claude.ai/install.sh | bash
               </code>
             </div>
           </div>

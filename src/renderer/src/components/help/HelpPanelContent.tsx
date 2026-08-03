@@ -83,22 +83,16 @@ function SetupSection() {
         <p className="text-sm text-sidebar-foreground font-medium">How to Install Claude Code</p>
         <ol className="space-y-2 text-sm text-sidebar-foreground list-decimal list-outside pl-4">
           <li>
-            Install Node.js (v18+) from{' '}
-            <button
-              onClick={() => window.api.openExternal('https://nodejs.org')}
-              className="text-accent hover:text-accent/80 transition-colors"
-            >
-              nodejs.org
-            </button>
-          </li>
-          <li>
-            Open your terminal and run:
+            Open your terminal and run the native installer (no Node.js required):
             <div className="flex items-center gap-1 mt-1 bg-muted/50 rounded">
               <code className="flex-1 font-mono text-xs text-accent px-2 py-1">
-                npm install -g @anthropic-ai/claude-code
+                curl -fsSL https://claude.ai/install.sh | bash
               </code>
-              <CopyButton text="npm install -g @anthropic-ai/claude-code" />
+              <CopyButton text="curl -fsSL https://claude.ai/install.sh | bash" />
             </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Or with Homebrew: <code className="font-mono">brew install --cask claude-code</code>
+            </p>
           </li>
           <li>
             Launch Claude Code in any project:
