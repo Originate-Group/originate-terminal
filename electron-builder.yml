@@ -79,4 +79,4 @@ publish:
   provider: github
   owner: Originate-Group
   repo: originate-terminal
-  releaseType: draft
+  releaseType: release
