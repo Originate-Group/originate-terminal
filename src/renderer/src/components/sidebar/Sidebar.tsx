@@ -1,31 +1,140 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Folder,
+  FolderGit2,
   PanelLeftClose,
-  FolderSync,
-  FolderPlus,
+  FolderInput,
+  Plus,
+  X,
   Eye,
   EyeOff,
   RefreshCw
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAppStore, getActivePane } from '@/stores/app-store'
+import { useAppStore, getActivePane, labelForRoot } from '@/stores/app-store'
 import { FolderItem, childrenCache, type TreeNode } from './FolderItem'
 import { InlineRenameInput } from './InlineRenameInput'
 import { ProjectsSection } from './ProjectsSection'
 
 const EMPTY_PATHS: string[] = []
 
-function rootLabel(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path
+// One directory of the active project: its own label row and folder tree
+function RootSection({
+  root,
+  canRemove,
+  onRemove,
+  expandedPaths,
+  onToggle,
+  onSelect,
+  showHidden,
+  cacheVersion
+}: {
+  root: string
+  canRemove: boolean
+  onRemove: (root: string) => void
+  expandedPaths: Set<string>
+  onToggle: (path: string) => void
+  onSelect: (path: string) => void
+  showHidden: boolean
+  cacheVersion: number
+}) {
+  const [entries, setEntries] = useState<TreeNode[]>([])
+  const [creatingFolder, setCreatingFolder] = useState(false)
+
+  const load = useCallback(
+    async (useCache = true) => {
+      if (useCache && childrenCache.has(root)) {
+        setEntries(childrenCache.get(root)!)
+        return
+      }
+      const listed = await window.api.listDirectory(root, showHidden)
+      const dirs = listed.filter((e) => e.isDirectory)
+      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
+      const withPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
+      childrenCache.set(root, withPlanning)
+      setEntries(withPlanning)
+    },
+    [root, showHidden]
+  )
+
+  useEffect(() => {
+    load()
+  }, [load, cacheVersion])
+
+  const handleCreateComplete = useCallback(
+    async (name: string) => {
+      setCreatingFolder(false)
+      const result = await window.api.createFolder(root + '/' + name)
+      if (!result.success) {
+        toast.error(`Failed to create folder: ${result.error}`)
+      } else {
+        childrenCache.delete(root)
+        load(false)
+      }
+    },
+    [root, load]
+  )
+
+  return (
+    <div className="mb-1">
+      <div className="group flex items-center gap-1.5 px-2 py-1">
+        <Folder className="size-3 text-muted-foreground shrink-0" />
+        <span className="text-[11px] font-medium text-muted-foreground truncate flex-1" title={root}>
+          {labelForRoot(root)}
+        </span>
+        <button
+          className="shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-sidebar-foreground transition-all"
+          onClick={() => setCreatingFolder(true)}
+          title="New folder here"
+        >
+          <Plus className="size-3" />
+        </button>
+        {canRemove && (
+          <button
+            className="shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-all"
+            onClick={() => onRemove(root)}
+            title="Remove directory from project"
+          >
+            <X className="size-3" />
+          </button>
+        )}
+      </div>
+      {creatingFolder && (
+        <InlineRenameInput
+          parentPath={root}
+          depth={0}
+          onComplete={handleCreateComplete}
+          onCancel={() => setCreatingFolder(false)}
+        />
+      )}
+      {entries.map((entry) => (
+        <FolderItem
+          key={entry.path}
+          node={entry}
+          depth={0}
+          expandedPaths={expandedPaths}
+          onToggle={onToggle}
+          onSelect={onSelect}
+          showHidden={showHidden}
+          isNew={false}
+          newPaths={EMPTY_NEW_PATHS}
+          cacheVersion={cacheVersion}
+        />
+      ))}
+    </div>
+  )
 }
+
+const EMPTY_NEW_PATHS: Set<string> = new Set()
 
 export function Sidebar() {
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const activeTabId = useAppStore((s) => s.activeTabId)
   const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId))
+  const projects = useAppStore((s) => s.projects)
+  const addProjectDirectory = useAppStore((s) => s.addProjectDirectory)
+  const removeProjectDirectory = useAppStore((s) => s.removeProjectDirectory)
   const toggleSidebarPath = useAppStore((s) => s.toggleSidebarPath)
-  const setTabSidebarRoot = useAppStore((s) => s.setTabSidebarRoot)
   const sidebarExpandedPaths = useAppStore((s) => s.sidebarExpandedPaths)
   const expandedPathsArr = (activeTabId && sidebarExpandedPaths[activeTabId]) || EMPTY_PATHS
   const expandedPaths = useMemo(() => new Set(expandedPathsArr), [expandedPathsArr])
@@ -34,65 +143,34 @@ export function Sidebar() {
   const toggleHiddenFiles = useAppStore((s) => s.toggleHiddenFiles)
 
   const defaultRoot = useAppStore((s) => s.defaultRoot)
-  const rootPath = activeTab?.sidebarRoot ?? defaultRoot
-  const [rootEntries, setRootEntries] = useState<TreeNode[]>([])
-  const [newPaths] = useState<Set<string>>(new Set())
-  const newPathTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
-  const [creatingFolderAtRoot, setCreatingFolderAtRoot] = useState(false)
+  const activeProject = projects.find((p) => p.id === activeTab?.projectId)
+  const roots = activeProject?.roots ?? [activeTab?.sidebarRoot ?? defaultRoot]
   const [cacheVersion, setCacheVersion] = useState(0)
-
-  // Load root entries (folders only at root level)
-  const loadRoot = useCallback(
-    async (useCache = true) => {
-      if (useCache && childrenCache.has(rootPath)) {
-        setRootEntries(childrenCache.get(rootPath)!)
-        return
-      }
-      const entries = await window.api.listDirectory(rootPath, showHiddenFiles)
-      const dirs = entries.filter((e) => e.isDirectory)
-      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
-      const withPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
-      childrenCache.set(rootPath, withPlanning)
-      setRootEntries(withPlanning)
-    },
-    [rootPath, showHiddenFiles]
-  )
-
-  // Load root entries on mount and when rootPath changes
-  useEffect(() => {
-    loadRoot()
-  }, [loadRoot])
 
   // Clear cache and reload when showHiddenFiles changes
   useEffect(() => {
     childrenCache.clear()
-    loadRoot(false)
     setCacheVersion((n) => n + 1)
-  }, [showHiddenFiles]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showHiddenFiles])
 
-  // Manual refresh — clears all caches and reloads
+  // Manual refresh — clears all caches and reloads every root
   const handleRefresh = useCallback(() => {
     childrenCache.clear()
-    loadRoot(false)
     setCacheVersion((n) => n + 1)
-  }, [loadRoot])
-
-  // Cleanup timers on unmount
-  useEffect(() => {
-    return () => {
-      for (const timer of newPathTimers.current.values()) {
-        clearTimeout(timer)
-      }
-    }
   }, [])
 
-  const handleChangeRoot = useCallback(async () => {
-    if (!activeTabId) return
-    const folder = await window.api.openFolderDialog(rootPath)
-    if (folder) {
-      setTabSidebarRoot(activeTabId, folder)
-    }
-  }, [activeTabId, rootPath, setTabSidebarRoot])
+  const handleAddDirectory = useCallback(async () => {
+    if (!activeProject) return
+    const folder = await window.api.openFolderDialog(roots[0])
+    if (folder) addProjectDirectory(activeProject.id, folder)
+  }, [activeProject, roots, addProjectDirectory])
+
+  const handleRemoveDirectory = useCallback(
+    (root: string) => {
+      if (activeProject) removeProjectDirectory(activeProject.id, root)
+    },
+    [activeProject, removeProjectDirectory]
+  )
 
   const handleToggle = useCallback(
     (path: string) => {
@@ -115,32 +193,17 @@ export function Sidebar() {
     [activeTabId]
   )
 
-  const handleRootCreateComplete = useCallback(
-    async (name: string) => {
-      setCreatingFolderAtRoot(false)
-      const result = await window.api.createFolder(rootPath + '/' + name)
-      if (!result.success) {
-        toast.error(`Failed to create folder: ${result.error}`)
-      }
-    },
-    [rootPath]
-  )
-
-  const handleRootCreateCancel = useCallback(() => {
-    setCreatingFolderAtRoot(false)
-  }, [])
-
   return (
     <div className="w-60 h-full shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col overflow-hidden">
-      {/* Open projects, each with its own tab set */}
+      {/* Defined projects, each with its own tab set */}
       <ProjectsSection />
 
-      {/* Root label with controls */}
+      {/* Active project header with controls */}
       <div className="px-3 py-2.5 border-b border-sidebar-border">
         <div className="flex items-center gap-2">
-          <Folder className="size-3.5 text-accent shrink-0" />
+          <FolderGit2 className="size-3.5 text-accent shrink-0" />
           <span className="text-xs font-medium text-sidebar-foreground truncate flex-1">
-            {rootLabel(rootPath)}
+            {activeProject?.name ?? labelForRoot(roots[0])}
           </span>
           <button
             className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
@@ -162,42 +225,26 @@ export function Sidebar() {
           </button>
           <button
             className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
-            onClick={() => setCreatingFolderAtRoot(true)}
-            title="New folder"
+            onClick={handleAddDirectory}
+            title="Add directory to project"
           >
-            <FolderPlus className="size-3.5" />
-          </button>
-          <button
-            className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
-            onClick={handleChangeRoot}
-            title="Change root folder"
-          >
-            <FolderSync className="size-3.5" />
+            <FolderInput className="size-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Folder tree */}
+      {/* Folder trees, one per project directory */}
       <div className="flex-1 overflow-y-auto py-1.5 px-1 min-h-0">
-        {creatingFolderAtRoot && (
-          <InlineRenameInput
-            parentPath={rootPath}
-            depth={0}
-            onComplete={handleRootCreateComplete}
-            onCancel={handleRootCreateCancel}
-          />
-        )}
-        {rootEntries.map((entry) => (
-          <FolderItem
-            key={entry.path}
-            node={entry}
-            depth={0}
+        {roots.map((root) => (
+          <RootSection
+            key={root}
+            root={root}
+            canRemove={roots.length > 1}
+            onRemove={handleRemoveDirectory}
             expandedPaths={expandedPaths}
             onToggle={handleToggle}
             onSelect={handleSelect}
             showHidden={showHiddenFiles}
-            isNew={newPaths.has(entry.path)}
-            newPaths={newPaths}
             cacheVersion={cacheVersion}
           />
         ))}

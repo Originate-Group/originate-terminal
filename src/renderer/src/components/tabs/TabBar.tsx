@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight, Sparkles, Hexagon, Sparkle, Zap } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
+import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight } from 'lucide-react'
 import { useAppStore, tabHasTerminal, tabHasRunningPty, MAX_PANES } from '@/stores/app-store'
-import type { AgentId, Tab } from '@/stores/app-store'
+import { AGENT_BADGES, AgentBadge, tabAgents, groupProjects } from '@/lib/project-groups'
 import { playNotificationSound, SOUND_OPTIONS } from '@/lib/notification-sound'
 import type { SoundId } from '@/lib/notification-sound'
 import { disposeTerminal } from '@/components/terminal/TerminalPanel'
@@ -25,33 +25,6 @@ export function confirmAndCloseTab(tabId: string): void {
   }
   // Otherwise the caller should show the confirmation dialog
   // This is handled via state in the TabBar component
-}
-
-export const AGENT_BADGES: Record<AgentId, { icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; color: string; label: string }> = {
-  claude: { icon: Sparkles, color: '#D97757', label: 'Claude Code' },
-  codex: { icon: Hexagon, color: '#10A37F', label: 'Codex' },
-  gemini: { icon: Sparkle, color: '#4285F4', label: 'Gemini CLI' },
-  aider: { icon: Zap, color: '#8B5CF6', label: 'Aider' }
-}
-
-export function tabAgents(tab: Tab): AgentId[] {
-  const seen = new Set<AgentId>()
-  for (const pane of tab.panes) {
-    if (pane.agent) seen.add(pane.agent)
-  }
-  return [...seen]
-}
-
-export function AgentBadge({ agent }: { agent: AgentId }) {
-  const badge = AGENT_BADGES[agent]
-  const Icon = badge.icon
-  return (
-    <Icon
-      className="size-3 shrink-0"
-      style={{ color: badge.color }}
-      aria-label={`${badge.label} running`}
-    />
-  )
 }
 
 function doCloseTab(tabId: string): void {
@@ -131,10 +104,12 @@ export function TabBar() {
 
   const closingTab = closingTabId ? tabs.find((t) => t.id === closingTabId) : null
 
-  // Project-scoped tab strip: only the active project's tabs are shown.
-  // The projects list in the sidebar switches between sets.
-  const activeRoot = tabs.find((t) => t.id === activeTabId)?.sidebarRoot
-  const visibleTabs = tabs.filter((t) => t.sidebarRoot === activeRoot)
+  // Browser-tab-group style strip: every project shows as a chip; the active
+  // project's chip is followed by its expanded tab set.
+  const projects = useAppStore((s) => s.projects)
+  const switchToProject = useAppStore((s) => s.switchToProject)
+  const activeProjectId = tabs.find((t) => t.id === activeTabId)?.projectId
+  const groups = groupProjects(projects, tabs)
 
   return (
     <>
@@ -142,7 +117,33 @@ export function TabBar() {
         className="flex items-center h-11 bg-muted/50 border-b border-border overflow-y-hidden tab-bar-scroll"
         style={{ WebkitAppRegion: 'no-drag', overflowX: 'overlay' } as React.CSSProperties}
       >
-        {visibleTabs.map((tab) => {
+        {groups.map((group) => {
+          const isActiveProject = group.id === activeProjectId
+          return (
+            <Fragment key={group.id}>
+              {/* Project chip */}
+              <button
+                className={`flex items-center gap-1.5 shrink-0 mx-1 my-1.5 px-2.5 py-0.5 rounded-full text-xs self-center transition-colors ${
+                  isActiveProject
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted'
+                }`}
+                onClick={() => switchToProject(group.id)}
+                title={group.roots.join('\n')}
+              >
+                <span className="truncate max-w-28">{group.name}</span>
+                {!isActiveProject && group.agents.map((agent) => <AgentBadge key={agent} agent={agent} />)}
+                {!isActiveProject && group.hasActivity && (
+                  <span className="size-2 rounded-full bg-accent animate-pulse" />
+                )}
+                {!isActiveProject && !group.hasActivity && group.isBusy && (
+                  <span className="size-1.5 rounded-full bg-accent/70 animate-pulse" />
+                )}
+                {group.tabs.length > 0 && (
+                  <span className="text-[10px] font-mono opacity-70">{group.tabs.length}</span>
+                )}
+              </button>
+              {isActiveProject && group.tabs.map((tab) => {
           const isActive = tab.id === activeTabId
           return (
             <button
@@ -189,6 +190,9 @@ export function TabBar() {
                 <X className="size-3" />
               </span>
             </button>
+          )
+        })}
+            </Fragment>
           )
         })}
 

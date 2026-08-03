@@ -1,64 +1,36 @@
-import { useMemo } from 'react'
-import { FolderGit2, Plus } from 'lucide-react'
+import { FolderGit2, Plus, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAppStore } from '@/stores/app-store'
-import type { AgentId, Tab } from '@/stores/app-store'
-import { AGENT_BADGES, AgentBadge, tabAgents } from '@/components/tabs/TabBar'
+import { AGENT_BADGES, AgentBadge, groupProjects } from '@/lib/project-groups'
 
-interface Project {
-  root: string
-  label: string
-  tabs: Tab[]
-  agents: AgentId[]
-  hasActivity: boolean
-  isBusy: boolean
-}
-
-function projectLabel(root: string): string {
-  return root.split('/').filter(Boolean).pop() ?? root
-}
-
-// Projects list: one row per distinct sidebar root among open tabs.
+// Projects list: every defined project, with or without open tabs.
 // Clicking a project swaps the tab bar to that project's tab set.
 export function ProjectsSection() {
   const tabs = useAppStore((s) => s.tabs)
+  const projects = useAppStore((s) => s.projects)
   const activeTabId = useAppStore((s) => s.activeTabId)
   const switchToProject = useAppStore((s) => s.switchToProject)
-  const addTab = useAppStore((s) => s.addTab)
+  const addProject = useAppStore((s) => s.addProject)
+  const removeProject = useAppStore((s) => s.removeProject)
 
-  const activeRoot = tabs.find((t) => t.id === activeTabId)?.sidebarRoot
-
-  const projects = useMemo<Project[]>(() => {
-    const byRoot = new Map<string, Project>()
-    for (const tab of tabs) {
-      let project = byRoot.get(tab.sidebarRoot)
-      if (!project) {
-        project = {
-          root: tab.sidebarRoot,
-          label: projectLabel(tab.sidebarRoot),
-          tabs: [],
-          agents: [],
-          hasActivity: false,
-          isBusy: false
-        }
-        byRoot.set(tab.sidebarRoot, project)
-      }
-      project.tabs.push(tab)
-      for (const agent of tabAgents(tab)) {
-        if (!project.agents.includes(agent)) project.agents.push(agent)
-      }
-      if (tab.hasActivity) project.hasActivity = true
-      if (tab.isBusy) project.isBusy = true
-    }
-    return [...byRoot.values()]
-  }, [tabs])
+  const activeProjectId = tabs.find((t) => t.id === activeTabId)?.projectId
+  const groups = groupProjects(projects, tabs)
 
   const handleNewProject = async () => {
     const folder = await window.api.openFolderDialog()
-    if (folder) addTab({ sidebarRoot: folder })
+    if (folder) {
+      switchToProject(addProject(folder))
+    }
+  }
+
+  const handleRemove = (projectId: string) => {
+    if (!removeProject(projectId)) {
+      toast.error('Close this project’s tabs first')
+    }
   }
 
   return (
-    <div className="border-b border-sidebar-border py-1.5">
+    <div className="border-b border-sidebar-border py-1.5 max-h-64 overflow-y-auto shrink-0">
       <div className="flex items-center px-3 py-1">
         <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider flex-1">
           Projects
@@ -66,43 +38,54 @@ export function ProjectsSection() {
         <button
           className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
           onClick={handleNewProject}
-          title="Open another project"
+          title="New project from folder"
         >
           <Plus className="size-3.5" />
         </button>
       </div>
-      {projects.map((project) => {
-        const isActive = project.root === activeRoot
+      {groups.map((group) => {
+        const isActive = group.id === activeProjectId
         return (
-          <button
-            key={project.root}
-            className={`flex items-center gap-2 w-full px-3 py-1.5 text-left transition-colors ${
-              isActive
-                ? 'bg-accent/15 text-accent'
-                : 'text-sidebar-foreground hover:bg-muted/50'
+          <div
+            key={group.id}
+            className={`group flex items-center gap-2 w-full px-3 py-1.5 cursor-pointer transition-colors ${
+              isActive ? 'bg-accent/15 text-accent' : 'text-sidebar-foreground hover:bg-muted/50'
             }`}
-            onClick={() => switchToProject(project.root)}
-            title={project.root}
+            onClick={() => switchToProject(group.id)}
+            title={group.roots.join('\n')}
           >
             <FolderGit2
               className={`size-3.5 shrink-0 ${isActive ? 'text-accent' : 'text-muted-foreground'}`}
             />
-            <span className="text-xs truncate flex-1">{project.label}</span>
-            {project.agents.map((agent) => (
+            <span className="text-xs truncate flex-1">{group.name}</span>
+            {group.agents.map((agent) => (
               <span key={agent} title={`${AGENT_BADGES[agent].label} running`} className="flex items-center">
                 <AgentBadge agent={agent} />
               </span>
             ))}
-            {!isActive && project.hasActivity && (
+            {!isActive && group.hasActivity && (
               <span className="size-2 rounded-full bg-accent animate-pulse shrink-0" title="Session finished" />
             )}
-            {!project.hasActivity && project.isBusy && (
+            {!group.hasActivity && group.isBusy && (
               <span className="size-1.5 rounded-full bg-accent/60 animate-pulse shrink-0" title="Session running" />
             )}
-            <span className="text-[10px] text-muted-foreground font-mono shrink-0">
-              {project.tabs.length}
-            </span>
-          </button>
+            {group.tabs.length > 0 ? (
+              <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                {group.tabs.length}
+              </span>
+            ) : (
+              <button
+                className="shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-all"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleRemove(group.id)
+                }}
+                title="Remove project"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
         )
       })}
     </div>

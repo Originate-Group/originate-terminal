@@ -16,6 +16,41 @@ export function hasChosenDefaultRoot(): boolean {
 
 export const MAX_PANES = 4
 
+// A project is a named workspace holding one or more directories, with its own
+// set of tabs. Persisted to localStorage independently of the tab session.
+export interface Project {
+  id: string
+  name: string
+  roots: string[]
+}
+
+export function labelForRoot(path: string): string {
+  return path.split('/').filter(Boolean).pop() ?? path
+}
+
+function loadProjects(): Project[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('projects-v1') || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveProjects(projects: Project[]): void {
+  localStorage.setItem('projects-v1', JSON.stringify(projects))
+}
+
+// Resolve the project owning a directory, creating one when none does
+function ensureProject(projects: Project[], root: string): { projects: Project[]; id: string } {
+  const existing = projects.find((p) => p.roots.includes(root))
+  if (existing) return { projects, id: existing.id }
+  const project: Project = { id: crypto.randomUUID(), name: labelForRoot(root), roots: [root] }
+  const next = [...projects, project]
+  saveProjects(next)
+  return { projects: next, id: project.id }
+}
+
 // Scrollback data from a previous session, consumed once by TerminalPanel on mount
 export const restoredScrollbacks = new Map<string, { data: string; cols: number; rows: number }>()
 
@@ -35,6 +70,7 @@ export interface Tab {
   panes: Pane[]
   activePaneId: string
   splitDirection: 'row' | 'column'
+  projectId: string
   sidebarRoot: string
   hasActivity: boolean
   isBusy: boolean
@@ -64,9 +100,19 @@ interface AppState {
   tabs: Tab[]
   activeTabId: string | null
   addTab: (tab?: Partial<Tab>) => void
-  /** Last active tab per project root, so switching projects returns where you left off */
-  lastActiveTabByRoot: Record<string, string>
-  switchToProject: (root: string) => void
+
+  // Projects
+  projects: Project[]
+  /** Create (or find) the project owning this directory; returns its id */
+  addProject: (root: string) => string
+  addProjectDirectory: (projectId: string, root: string) => void
+  removeProjectDirectory: (projectId: string, root: string) => void
+  /** Remove an empty project; returns false if it still has open tabs */
+  removeProject: (projectId: string) => boolean
+  /** Last active tab per project, so switching projects returns where you left off */
+  lastActiveTabByProject: Record<string, string>
+  /** Switch to a project's tab set, creating a first tab if it has none */
+  switchToProject: (projectId: string) => void
   closeTab: (id: string) => void
   setActiveTab: (id: string) => void
   switchToTabByIndex: (index: number) => void
@@ -147,11 +193,15 @@ function makeTab(partial?: Partial<Tab>): Tab {
     panes,
     activePaneId: partial?.activePaneId ?? panes[0].id,
     splitDirection: partial?.splitDirection ?? 'row',
+    projectId: partial?.projectId ?? '',
     sidebarRoot: partial?.sidebarRoot ?? getDefaultRoot(),
     hasActivity: false,
     isBusy: false
   }
 }
+
+// Resolve initial projects before the store exists: the welcome tab needs one
+const initialProjectState = ensureProject(loadProjects(), getDefaultRoot())
 
 const FONT_SIZE_MIN = 9
 const FONT_SIZE_MAX = 24
@@ -166,27 +216,79 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   setCliStatus: (status) => set({ cliStatus: status }),
 
   // Tabs
-  tabs: [makeTab({ id: 'welcome', label: 'Welcome' })],
+  tabs: [makeTab({ id: 'welcome', label: 'Welcome', projectId: initialProjectState.id })],
   activeTabId: 'welcome',
 
   addTab: (tab) => {
-    // New tabs stay in the active project unless an explicit root is given
-    const active = get().tabs.find((t) => t.id === get().activeTabId)
-    const newTab = makeTab({ ...tab, sidebarRoot: tab?.sidebarRoot ?? active?.sidebarRoot })
-    set((state) => ({
-      tabs: [...state.tabs, newTab],
+    // New tabs stay in the active project unless another project is specified
+    const state = get()
+    const active = state.tabs.find((t) => t.id === state.activeTabId)
+    const projectId = tab?.projectId ?? active?.projectId ?? state.projects[0]?.id ?? ''
+    const project = state.projects.find((p) => p.id === projectId)
+    const inheritedRoot =
+      projectId === active?.projectId ? active?.sidebarRoot : project?.roots[0]
+    const newTab = makeTab({ ...tab, projectId, sidebarRoot: tab?.sidebarRoot ?? inheritedRoot })
+    set((s) => ({
+      tabs: [...s.tabs, newTab],
       activeTabId: newTab.id,
-      lastActiveTabByRoot: { ...state.lastActiveTabByRoot, [newTab.sidebarRoot]: newTab.id }
+      lastActiveTabByProject: { ...s.lastActiveTabByProject, [projectId]: newTab.id }
     }))
   },
 
-  lastActiveTabByRoot: {},
+  // Projects
+  projects: initialProjectState.projects,
 
-  switchToProject: (root) => {
-    const { tabs, lastActiveTabByRoot } = get()
-    const projectTabs = tabs.filter((t) => t.sidebarRoot === root)
-    if (projectTabs.length === 0) return
-    const remembered = lastActiveTabByRoot[root]
+  addProject: (root) => {
+    const { projects } = get()
+    const result = ensureProject(projects, root)
+    if (result.projects !== projects) set({ projects: result.projects })
+    return result.id
+  },
+
+  addProjectDirectory: (projectId, root) => {
+    set((state) => {
+      const projects = state.projects.map((p) =>
+        p.id === projectId && !p.roots.includes(root) ? { ...p, roots: [...p.roots, root] } : p
+      )
+      saveProjects(projects)
+      return { projects }
+    })
+  },
+
+  removeProjectDirectory: (projectId, root) => {
+    set((state) => {
+      const projects = state.projects.map((p) =>
+        p.id === projectId && p.roots.length > 1
+          ? { ...p, roots: p.roots.filter((r) => r !== root) }
+          : p
+      )
+      saveProjects(projects)
+      return { projects }
+    })
+  },
+
+  removeProject: (projectId) => {
+    const { tabs, projects } = get()
+    if (projects.length <= 1) return false
+    if (tabs.some((t) => t.projectId === projectId)) return false
+    const next = projects.filter((p) => p.id !== projectId)
+    saveProjects(next)
+    set({ projects: next })
+    return true
+  },
+
+  lastActiveTabByProject: {},
+
+  switchToProject: (projectId) => {
+    const { tabs, lastActiveTabByProject, projects } = get()
+    const projectTabs = tabs.filter((t) => t.projectId === projectId)
+    if (projectTabs.length === 0) {
+      const project = projects.find((p) => p.id === projectId)
+      if (!project) return
+      get().addTab({ projectId, sidebarRoot: project.roots[0] })
+      return
+    }
+    const remembered = lastActiveTabByProject[projectId]
     const target = projectTabs.find((t) => t.id === remembered) ?? projectTabs[0]
     get().setActiveTab(target.id)
   },
@@ -203,10 +305,10 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     let newActiveId = activeTabId
     if (activeTabId === id) {
       // Prefer the nearest remaining tab in the same project
-      const closedRoot = tabs[index].sidebarRoot
-      const sameProject = newTabs.filter((t) => t.sidebarRoot === closedRoot)
+      const closedProject = tabs[index].projectId
+      const sameProject = newTabs.filter((t) => t.projectId === closedProject)
       if (sameProject.length > 0) {
-        const before = tabs.slice(0, index).reverse().find((t) => t.sidebarRoot === closedRoot && t.id !== id)
+        const before = tabs.slice(0, index).reverse().find((t) => t.projectId === closedProject && t.id !== id)
         newActiveId = (before ?? sameProject[0]).id
       } else {
         const nextIndex = Math.min(index, newTabs.length - 1)
@@ -224,9 +326,9 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
       const tab = state.tabs.find((t) => t.id === id)
       return {
         activeTabId: id,
-        lastActiveTabByRoot: tab
-          ? { ...state.lastActiveTabByRoot, [tab.sidebarRoot]: id }
-          : state.lastActiveTabByRoot,
+        lastActiveTabByProject: tab
+          ? { ...state.lastActiveTabByProject, [tab.projectId]: id }
+          : state.lastActiveTabByProject,
         tabs: state.tabs.map((t) =>
           t.id === id ? { ...t, hasActivity: false, isBusy: false } : t
         )
@@ -237,8 +339,8 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   switchToTabByIndex: (index) => {
     // Index within the active project's tab set (the visible tab bar)
     const { tabs, activeTabId } = get()
-    const activeRoot = tabs.find((t) => t.id === activeTabId)?.sidebarRoot
-    const projectTabs = tabs.filter((t) => t.sidebarRoot === activeRoot)
+    const activeProject = tabs.find((t) => t.id === activeTabId)?.projectId
+    const projectTabs = tabs.filter((t) => t.projectId === activeProject)
     if (index >= 0 && index < projectTabs.length) {
       get().setActiveTab(projectTabs[index].id)
     }
@@ -423,6 +525,7 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
       label: folderName,
       panes: [pane],
       activePaneId: pane.id,
+      projectId: tab.projectId,
       sidebarRoot: tab.sidebarRoot
     })
 
@@ -495,11 +598,21 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   setDefaultRoot: (path) => {
     const prev = get().defaultRoot
     localStorage.setItem('default-root', path)
-    set((state) => ({
-      defaultRoot: path,
-      // Retarget tabs still sat on the old default so the choice applies immediately
-      tabs: state.tabs.map((t) => (t.sidebarRoot === prev ? { ...t, sidebarRoot: path } : t))
-    }))
+    set((state) => {
+      // Migrate projects still holding the old default (incl. the first-run '' root)
+      const projects = state.projects.map((p) => {
+        if (!p.roots.includes(prev)) return p
+        const roots = [...new Set(p.roots.map((r) => (r === prev ? path : r)))]
+        return { ...p, roots, name: p.name || labelForRoot(path) }
+      })
+      saveProjects(projects)
+      return {
+        defaultRoot: path,
+        projects,
+        // Retarget tabs still sat on the old default so the choice applies immediately
+        tabs: state.tabs.map((t) => (t.sidebarRoot === prev ? { ...t, sidebarRoot: path } : t))
+      }
+    })
   },
 
   // Display settings (persisted to localStorage)
@@ -570,6 +683,9 @@ export function restoreFromSnapshot(data: SessionData): void {
 
   restoredScrollbacks.clear()
 
+  // Map each restored tab to the project owning its root (creating as needed)
+  let projects = useAppStore.getState().projects
+
   const tabs: Tab[] = data.tabs.map(st => {
     // v2 format: panes array. v1 legacy: single cwd/scrollback on the tab itself.
     const serializedPanes = st.panes?.length
@@ -595,6 +711,8 @@ export function restoreFromSnapshot(data: SessionData): void {
     }
 
     const finalPanes = panes.length ? panes : [makePane({ id: st.id })]
+    const ensured = ensureProject(projects, st.sidebarRoot)
+    projects = ensured.projects
     return {
       id: st.id,
       label: st.label,
@@ -604,6 +722,7 @@ export function restoreFromSnapshot(data: SessionData): void {
           ? st.activePaneId
           : finalPanes[0].id,
       splitDirection: st.splitDirection ?? 'row',
+      projectId: ensured.id,
       sidebarRoot: st.sidebarRoot,
       hasActivity: false,
       isBusy: false,
@@ -611,6 +730,7 @@ export function restoreFromSnapshot(data: SessionData): void {
   })
 
   useAppStore.setState({
+    projects,
     tabs,
     activeTabId: data.activeTabId && tabs.some(t => t.id === data.activeTabId)
       ? data.activeTabId
