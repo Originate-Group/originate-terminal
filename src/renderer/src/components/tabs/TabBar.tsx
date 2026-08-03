@@ -27,14 +27,14 @@ export function confirmAndCloseTab(tabId: string): void {
   // This is handled via state in the TabBar component
 }
 
-const AGENT_BADGES: Record<AgentId, { icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; color: string; label: string }> = {
+export const AGENT_BADGES: Record<AgentId, { icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; color: string; label: string }> = {
   claude: { icon: Sparkles, color: '#D97757', label: 'Claude Code' },
   codex: { icon: Hexagon, color: '#10A37F', label: 'Codex' },
   gemini: { icon: Sparkle, color: '#4285F4', label: 'Gemini CLI' },
   aider: { icon: Zap, color: '#8B5CF6', label: 'Aider' }
 }
 
-function tabAgents(tab: Tab): AgentId[] {
+export function tabAgents(tab: Tab): AgentId[] {
   const seen = new Set<AgentId>()
   for (const pane of tab.panes) {
     if (pane.agent) seen.add(pane.agent)
@@ -42,7 +42,7 @@ function tabAgents(tab: Tab): AgentId[] {
   return [...seen]
 }
 
-function AgentBadge({ agent }: { agent: AgentId }) {
+export function AgentBadge({ agent }: { agent: AgentId }) {
   const badge = AGENT_BADGES[agent]
   const Icon = badge.icon
   return (
@@ -131,13 +131,18 @@ export function TabBar() {
 
   const closingTab = closingTabId ? tabs.find((t) => t.id === closingTabId) : null
 
+  // Project-scoped tab strip: only the active project's tabs are shown.
+  // The projects list in the sidebar switches between sets.
+  const activeRoot = tabs.find((t) => t.id === activeTabId)?.sidebarRoot
+  const visibleTabs = tabs.filter((t) => t.sidebarRoot === activeRoot)
+
   return (
     <>
       <div
         className="flex items-center h-11 bg-muted/50 border-b border-border overflow-y-hidden tab-bar-scroll"
         style={{ WebkitAppRegion: 'no-drag', overflowX: 'overlay' } as React.CSSProperties}
       >
-        {tabs.map((tab) => {
+        {visibleTabs.map((tab) => {
           const isActive = tab.id === activeTabId
           return (
             <button

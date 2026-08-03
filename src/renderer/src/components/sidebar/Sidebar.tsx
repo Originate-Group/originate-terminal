@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { useAppStore, getActivePane } from '@/stores/app-store'
 import { FolderItem, childrenCache, type TreeNode } from './FolderItem'
 import { InlineRenameInput } from './InlineRenameInput'
+import { ProjectsSection } from './ProjectsSection'
 
 const EMPTY_PATHS: string[] = []
 
@@ -131,6 +132,9 @@ export function Sidebar() {
 
   return (
     <div className="w-60 h-full shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col overflow-hidden">
+      {/* Open projects, each with its own tab set */}
+      <ProjectsSection />
+
       {/* Root label with controls */}
       <div className="px-3 py-2.5 border-b border-sidebar-border">
         <div className="flex items-center gap-2">

@@ -64,6 +64,9 @@ interface AppState {
   tabs: Tab[]
   activeTabId: string | null
   addTab: (tab?: Partial<Tab>) => void
+  /** Last active tab per project root, so switching projects returns where you left off */
+  lastActiveTabByRoot: Record<string, string>
+  switchToProject: (root: string) => void
   closeTab: (id: string) => void
   setActiveTab: (id: string) => void
   switchToTabByIndex: (index: number) => void
@@ -167,11 +170,25 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   activeTabId: 'welcome',
 
   addTab: (tab) => {
-    const newTab = makeTab(tab)
+    // New tabs stay in the active project unless an explicit root is given
+    const active = get().tabs.find((t) => t.id === get().activeTabId)
+    const newTab = makeTab({ ...tab, sidebarRoot: tab?.sidebarRoot ?? active?.sidebarRoot })
     set((state) => ({
       tabs: [...state.tabs, newTab],
-      activeTabId: newTab.id
+      activeTabId: newTab.id,
+      lastActiveTabByRoot: { ...state.lastActiveTabByRoot, [newTab.sidebarRoot]: newTab.id }
     }))
+  },
+
+  lastActiveTabByRoot: {},
+
+  switchToProject: (root) => {
+    const { tabs, lastActiveTabByRoot } = get()
+    const projectTabs = tabs.filter((t) => t.sidebarRoot === root)
+    if (projectTabs.length === 0) return
+    const remembered = lastActiveTabByRoot[root]
+    const target = projectTabs.find((t) => t.id === remembered) ?? projectTabs[0]
+    get().setActiveTab(target.id)
   },
 
   closeTab: (id) => {
@@ -185,8 +202,16 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
 
     let newActiveId = activeTabId
     if (activeTabId === id) {
-      const nextIndex = Math.min(index, newTabs.length - 1)
-      newActiveId = newTabs[nextIndex].id
+      // Prefer the nearest remaining tab in the same project
+      const closedRoot = tabs[index].sidebarRoot
+      const sameProject = newTabs.filter((t) => t.sidebarRoot === closedRoot)
+      if (sameProject.length > 0) {
+        const before = tabs.slice(0, index).reverse().find((t) => t.sidebarRoot === closedRoot && t.id !== id)
+        newActiveId = (before ?? sameProject[0]).id
+      } else {
+        const nextIndex = Math.min(index, newTabs.length - 1)
+        newActiveId = newTabs[nextIndex].id
+      }
     }
 
     const { [id]: _, ...remainingPaths } = sidebarExpandedPaths
@@ -195,18 +220,27 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   },
 
   setActiveTab: (id) => {
-    set((state) => ({
-      activeTabId: id,
-      tabs: state.tabs.map((t) =>
-        t.id === id ? { ...t, hasActivity: false, isBusy: false } : t
-      )
-    }))
+    set((state) => {
+      const tab = state.tabs.find((t) => t.id === id)
+      return {
+        activeTabId: id,
+        lastActiveTabByRoot: tab
+          ? { ...state.lastActiveTabByRoot, [tab.sidebarRoot]: id }
+          : state.lastActiveTabByRoot,
+        tabs: state.tabs.map((t) =>
+          t.id === id ? { ...t, hasActivity: false, isBusy: false } : t
+        )
+      }
+    })
   },
 
   switchToTabByIndex: (index) => {
-    const { tabs } = get()
-    if (index >= 0 && index < tabs.length) {
-      get().setActiveTab(tabs[index].id)
+    // Index within the active project's tab set (the visible tab bar)
+    const { tabs, activeTabId } = get()
+    const activeRoot = tabs.find((t) => t.id === activeTabId)?.sidebarRoot
+    const projectTabs = tabs.filter((t) => t.sidebarRoot === activeRoot)
+    if (index >= 0 && index < projectTabs.length) {
+      get().setActiveTab(projectTabs[index].id)
     }
   },
 
