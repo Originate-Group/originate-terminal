@@ -5,3 +5,6 @@ out
 .eslintcache
 *.log*
 .env
+
+# internal planning docs -- never commit
+.planning
