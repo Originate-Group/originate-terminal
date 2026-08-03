@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 
 export interface CliStatus {
   available: boolean
@@ -181,6 +181,9 @@ const api = {
 
   // Shell
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+
+  // Interface scale (whole-window zoom)
+  setZoomFactor: (factor: number): void => webFrame.setZoomFactor(factor),
 
   // Sidebar watcher
   sidebarWatch: (rootPath: string): Promise<void> =>

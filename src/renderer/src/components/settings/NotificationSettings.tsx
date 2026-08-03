@@ -19,6 +19,8 @@ export function NotificationSettings() {
 
   const defaultRoot = useAppStore((s) => s.defaultRoot)
   const setDefaultRoot = useAppStore((s) => s.setDefaultRoot)
+  const uiScale = useAppStore((s) => s.uiScale)
+  const setUiScale = useAppStore((s) => s.setUiScale)
 
   const preview = (soundId: SoundId) => {
     playNotificationSound(volume, soundId)
@@ -93,6 +95,28 @@ export function NotificationSettings() {
                 <Type className="size-4 text-muted-foreground" />
                 Terminal Display
               </label>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-sidebar-foreground">Interface scale</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setUiScale(uiScale - 0.05)}
+                    className="h-6 w-6 flex items-center justify-center rounded-md bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                    title="Decrease interface scale"
+                  >
+                    <Minus className="size-3" />
+                  </button>
+                  <span className="text-sm text-muted-foreground font-mono w-10 text-center">
+                    {Math.round(uiScale * 100)}%
+                  </span>
+                  <button
+                    onClick={() => setUiScale(uiScale + 0.05)}
+                    className="h-6 w-6 flex items-center justify-center rounded-md bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                    title="Increase interface scale"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
+              </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-sidebar-foreground">Font size</span>
                 <div className="flex items-center gap-2">

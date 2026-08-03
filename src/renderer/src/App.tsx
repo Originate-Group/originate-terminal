@@ -170,6 +170,11 @@ function App(): React.JSX.Element {
   const activeTabId = useAppStore((s) => s.activeTabId)
   const [cmdWClosing, setCmdWClosing] = useState<ClosingTarget | null>(null)
 
+  // Apply persisted interface scale on mount
+  useEffect(() => {
+    window.api.setZoomFactor(useAppStore.getState().uiScale)
+  }, [])
+
   // Restore session on mount (before IPC wiring)
   useEffect(() => {
     window.api.sessionLoad().then((data) => {

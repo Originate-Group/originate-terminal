@@ -86,6 +86,7 @@ export interface ElectronAPI {
 
   // Shell
   openExternal: (url: string) => Promise<void>
+  setZoomFactor: (factor: number) => void
 
   // Sidebar watcher
   sidebarWatch: (rootPath: string) => Promise<void>

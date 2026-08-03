@@ -122,6 +122,10 @@ interface AppState {
   lineHeight: number
   setFontSize: (size: number) => void
   setLineHeight: (height: number) => void
+
+  // Interface scale (whole-window zoom, 1 = 100%)
+  uiScale: number
+  setUiScale: (scale: number) => void
 }
 
 function makePane(partial?: Partial<Pane>): Pane {
@@ -148,6 +152,8 @@ function makeTab(partial?: Partial<Tab>): Tab {
 
 const FONT_SIZE_MIN = 9
 const FONT_SIZE_MAX = 24
+const UI_SCALE_MIN = 0.7
+const UI_SCALE_MAX = 1.5
 const LINE_HEIGHT_MIN = 1.0
 const LINE_HEIGHT_MAX = 2.0
 
@@ -482,6 +488,18 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     localStorage.setItem('display-line-height', String(clamped))
     set({ lineHeight: clamped })
     applyDisplaySettings(get().fontSize, clamped)
+  },
+
+  // Interface scale (persisted to localStorage, applied on load in App)
+  uiScale: (() => {
+    const stored = Number(localStorage.getItem('ui-scale'))
+    return stored >= UI_SCALE_MIN && stored <= UI_SCALE_MAX ? stored : 1
+  })(),
+  setUiScale: (scale) => {
+    const clamped = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(scale * 20) / 20))
+    localStorage.setItem('ui-scale', String(clamped))
+    set({ uiScale: clamped })
+    window.api.setZoomFactor(clamped)
   },
 })))
 
