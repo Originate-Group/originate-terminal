@@ -125,14 +125,14 @@ body {
   background: transparent;
 }
 .tab-bar-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 2px;
 }
 .tab-bar-scroll::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  background: var(--accent);
 }
 
-/* App scrollbar: thin, dark grey, matches the dark theme */
+/* App scrollbar: thin, Originate lime */
 *::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -141,11 +141,11 @@ body {
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 3px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent);
 }
 *::-webkit-scrollbar-corner {
   background: transparent;
