@@ -20,7 +20,9 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             build_cmd: npx electron-builder --linux --publish always
-          - os: windows-latest
+          # windows-2022 pinned: the windows-latest image ships a Visual Studio
+          # that node-gyp cannot detect, breaking the node-pty native build
+          - os: windows-2022
             platform: win
             build_cmd: npx electron-builder --win --publish always
 
