@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight } from 'lucide-react'
 import { useAppStore, tabHasTerminal, tabHasRunningPty, MAX_PANES } from '@/stores/app-store'
-import { AGENT_BADGES, AgentBadge, tabAgents, groupProjects } from '@/lib/project-groups'
+import { AGENT_BADGES, AgentBadge, tabAgents } from '@/lib/project-groups'
 import { playNotificationSound, SOUND_OPTIONS } from '@/lib/notification-sound'
 import type { SoundId } from '@/lib/notification-sound'
 import { disposeTerminal } from '@/components/terminal/TerminalPanel'
@@ -104,12 +104,10 @@ export function TabBar() {
 
   const closingTab = closingTabId ? tabs.find((t) => t.id === closingTabId) : null
 
-  // Browser-tab-group style strip: every project shows as a chip; the active
-  // project's chip is followed by its expanded tab set.
-  const projects = useAppStore((s) => s.projects)
-  const switchToProject = useAppStore((s) => s.switchToProject)
+  // The tab bar shows only the active project's tab set; projects are
+  // selected from the sidebar.
   const activeProjectId = tabs.find((t) => t.id === activeTabId)?.projectId
-  const groups = groupProjects(projects, tabs)
+  const projectTabs = tabs.filter((t) => t.projectId === activeProjectId)
 
   return (
     <>
@@ -117,33 +115,7 @@ export function TabBar() {
         className="flex items-center h-11 bg-muted/50 border-b border-border overflow-y-hidden tab-bar-scroll"
         style={{ WebkitAppRegion: 'no-drag', overflowX: 'overlay' } as React.CSSProperties}
       >
-        {groups.map((group) => {
-          const isActiveProject = group.id === activeProjectId
-          return (
-            <Fragment key={group.id}>
-              {/* Project chip */}
-              <button
-                className={`flex items-center gap-1.5 shrink-0 mx-1 my-1.5 px-2.5 py-0.5 rounded-full text-xs self-center transition-colors ${
-                  isActiveProject
-                    ? 'bg-accent text-accent-foreground font-medium'
-                    : 'bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted'
-                }`}
-                onClick={() => switchToProject(group.id)}
-                title={group.roots.join('\n')}
-              >
-                <span className="truncate max-w-28">{group.name}</span>
-                {!isActiveProject && group.agents.map((agent) => <AgentBadge key={agent} agent={agent} />)}
-                {!isActiveProject && group.hasActivity && (
-                  <span className="size-2 rounded-full bg-accent animate-pulse" />
-                )}
-                {!isActiveProject && !group.hasActivity && group.isBusy && (
-                  <span className="size-1.5 rounded-full bg-accent/70 animate-pulse" />
-                )}
-                {group.tabs.length > 0 && (
-                  <span className="text-[10px] font-mono opacity-70">{group.tabs.length}</span>
-                )}
-              </button>
-              {isActiveProject && group.tabs.map((tab) => {
+        {projectTabs.map((tab) => {
           const isActive = tab.id === activeTabId
           return (
             <button
@@ -190,9 +162,6 @@ export function TabBar() {
                 <X className="size-3" />
               </span>
             </button>
-          )
-        })}
-            </Fragment>
           )
         })}
 

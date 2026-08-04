@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -139,6 +140,8 @@ interface TerminalPanelProps {
   /** Whether the tab shows multiple panes (adds the focus ring treatment) */
   showFocusRing: boolean
   onFocusRequest: () => void
+  /** When set (split view), shows a hover close button for this pane */
+  onCloseRequest?: () => void
   /** Extra grid-placement styles from the pane layout */
   style?: React.CSSProperties
 }
@@ -150,6 +153,7 @@ export function TerminalPanel({
   isFocused,
   showFocusRing,
   onFocusRequest,
+  onCloseRequest,
   style
 }: TerminalPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -267,7 +271,7 @@ export function TerminalPanel({
   return (
     <div
       ref={containerRef}
-      className="flex-1 min-h-0 min-w-0 overflow-hidden"
+      className="group/pane relative flex-1 min-h-0 min-w-0 overflow-hidden"
       style={{
         display: isVisible ? 'block' : 'none',
         backgroundColor: '#0e0e10',
@@ -283,6 +287,20 @@ export function TerminalPanel({
       onMouseDownCapture={() => {
         if (!isFocused) onFocusRequest()
       }}
-    />
+    >
+      {onCloseRequest && (
+        <button
+          className="absolute top-1.5 right-1.5 z-10 flex items-center justify-center size-5 rounded-sm bg-muted/80 text-muted-foreground opacity-0 group-hover/pane:opacity-100 hover:text-destructive hover:bg-muted transition-opacity"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onCloseRequest()
+          }}
+          title="Close pane (Cmd+W)"
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
   )
 }

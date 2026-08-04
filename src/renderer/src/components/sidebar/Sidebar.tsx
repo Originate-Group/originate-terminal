@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Folder,
   FolderGit2,
+  FolderPlus,
   PanelLeftClose,
   FolderInput,
   Plus,
@@ -27,7 +28,9 @@ function RootSection({
   onToggle,
   onSelect,
   showHidden,
-  cacheVersion
+  cacheVersion,
+  creatingFolder,
+  setCreatingFolder
 }: {
   root: string
   canRemove: boolean
@@ -37,9 +40,10 @@ function RootSection({
   onSelect: (path: string) => void
   showHidden: boolean
   cacheVersion: number
+  creatingFolder: boolean
+  setCreatingFolder: (creating: boolean) => void
 }) {
   const [entries, setEntries] = useState<TreeNode[]>([])
-  const [creatingFolder, setCreatingFolder] = useState(false)
 
   const load = useCallback(
     async (useCache = true) => {
@@ -72,7 +76,7 @@ function RootSection({
         load(false)
       }
     },
-    [root, load]
+    [root, load, setCreatingFolder]
   )
 
   return (
@@ -146,6 +150,8 @@ export function Sidebar() {
   const activeProject = projects.find((p) => p.id === activeTab?.projectId)
   const roots = activeProject?.roots ?? [activeTab?.sidebarRoot ?? defaultRoot]
   const [cacheVersion, setCacheVersion] = useState(0)
+  // Root path currently showing the inline new-folder input (header button targets the first root)
+  const [creatingFolderIn, setCreatingFolderIn] = useState<string | null>(null)
 
   // Clear cache and reload when showHiddenFiles changes
   useEffect(() => {
@@ -225,6 +231,13 @@ export function Sidebar() {
           </button>
           <button
             className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
+            onClick={() => setCreatingFolderIn(roots[0])}
+            title="New folder"
+          >
+            <FolderPlus className="size-3.5" />
+          </button>
+          <button
+            className="shrink-0 text-muted-foreground hover:text-sidebar-foreground transition-colors"
             onClick={handleAddDirectory}
             title="Add directory to project"
           >
@@ -246,6 +259,8 @@ export function Sidebar() {
             onSelect={handleSelect}
             showHidden={showHiddenFiles}
             cacheVersion={cacheVersion}
+            creatingFolder={creatingFolderIn === root}
+            setCreatingFolder={(creating) => setCreatingFolderIn(creating ? root : null)}
           />
         ))}
       </div>

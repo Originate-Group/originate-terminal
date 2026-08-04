@@ -126,7 +126,15 @@ function paneSpanStyle(
     : { gridColumn: '1 / -1' }
 }
 
-function PaneGrid({ tab, isActive }: { tab: Tab; isActive: boolean }) {
+function PaneGrid({
+  tab,
+  isActive,
+  onClosePaneRequest
+}: {
+  tab: Tab
+  isActive: boolean
+  onClosePaneRequest: (tabId: string, paneId: string) => void
+}) {
   const setActivePane = useAppStore((s) => s.setActivePane)
   const panes = tab.panes.filter((p) => p.cwd)
 
@@ -147,6 +155,7 @@ function PaneGrid({ tab, isActive }: { tab: Tab; isActive: boolean }) {
           isFocused={pane.id === tab.activePaneId}
           showFocusRing={panes.length > 1}
           onFocusRequest={() => setActivePane(tab.id, pane.id)}
+          onCloseRequest={panes.length > 1 ? () => onClosePaneRequest(tab.id, pane.id) : undefined}
           style={paneSpanStyle(panes.length, index, tab.splitDirection)}
         />
       ))}
@@ -169,6 +178,18 @@ function App(): React.JSX.Element {
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
   const [cmdWClosing, setCmdWClosing] = useState<ClosingTarget | null>(null)
+
+  // Close button on a split pane: confirm if its terminal is still running
+  const requestClosePane = (tabId: string, paneId: string): void => {
+    const tab = useAppStore.getState().tabs.find((t) => t.id === tabId)
+    const pane = tab?.panes.find((p) => p.id === paneId)
+    if (!pane) return
+    if (!pane.ptyExited) {
+      setCmdWClosing({ tabId, paneId })
+      return
+    }
+    forceClosePane(tabId, paneId)
+  }
 
   // Apply persisted interface scale on mount
   useEffect(() => {
@@ -267,9 +288,15 @@ function App(): React.JSX.Element {
         setSettingsOpen(!state.settingsOpen)
       }),
 
-      // PTY exit events
+      // PTY exit events. In a split, a pane whose shell exits (ctrl+d / exit)
+      // closes itself; a lone pane keeps the tab open showing the dead state.
       window.api.onPtyExit((paneId) => {
-        useAppStore.getState().setPanePtyExited(paneId)
+        const state = useAppStore.getState()
+        state.setPanePtyExited(paneId)
+        const tab = state.findTabByPaneId(paneId)
+        if (tab && tab.panes.filter((p) => p.cwd).length > 1) {
+          forceClosePane(tab.id, paneId)
+        }
       }),
 
       // Track background tab busy state from pty data flow
@@ -396,7 +423,14 @@ function App(): React.JSX.Element {
         <div className="flex flex-col flex-1 overflow-hidden">
           {tabs.map((tab) => {
             if (tabHasTerminal(tab)) {
-              return <PaneGrid key={tab.id} tab={tab} isActive={tab.id === activeTabId} />
+              return (
+                <PaneGrid
+                  key={tab.id}
+                  tab={tab}
+                  isActive={tab.id === activeTabId}
+                  onClosePaneRequest={requestClosePane}
+                />
+              )
             }
             // Tab without cwd: show welcome only if active
             if (tab.id === activeTabId) {

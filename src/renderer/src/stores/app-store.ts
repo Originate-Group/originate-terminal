@@ -107,7 +107,7 @@ interface AppState {
   addProject: (root: string) => string
   addProjectDirectory: (projectId: string, root: string) => void
   removeProjectDirectory: (projectId: string, root: string) => void
-  /** Remove an empty project; returns false if it still has open tabs */
+  /** Remove a project and all its tabs (caller kills ptys first); returns false if it's the last project */
   removeProject: (projectId: string) => boolean
   /** Last active tab per project, so switching projects returns where you left off */
   lastActiveTabByProject: Record<string, string>
@@ -268,12 +268,28 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
   },
 
   removeProject: (projectId) => {
-    const { tabs, projects } = get()
-    if (projects.length <= 1) return false
-    if (tabs.some((t) => t.projectId === projectId)) return false
-    const next = projects.filter((p) => p.id !== projectId)
-    saveProjects(next)
-    set({ projects: next })
+    const state = get()
+    if (state.projects.length <= 1) return false
+    const nextProjects = state.projects.filter((p) => p.id !== projectId)
+    saveProjects(nextProjects)
+
+    const removedTabIds = state.tabs.filter((t) => t.projectId === projectId).map((t) => t.id)
+    const remainingTabs = state.tabs.filter((t) => t.projectId !== projectId)
+    const expanded = { ...state.sidebarExpandedPaths }
+    for (const id of removedTabIds) delete expanded[id]
+    const { [projectId]: _, ...lastActive } = state.lastActiveTabByProject
+
+    set({
+      projects: nextProjects,
+      tabs: remainingTabs,
+      sidebarExpandedPaths: expanded,
+      lastActiveTabByProject: lastActive
+    })
+
+    // Active tab lived in the deleted project: land on another project
+    if (!remainingTabs.some((t) => t.id === state.activeTabId)) {
+      get().switchToProject(nextProjects[0].id)
+    }
     return true
   },
 
