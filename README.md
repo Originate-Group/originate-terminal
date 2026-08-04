@@ -3,7 +3,9 @@
 A desktop terminal for running AI coding sessions across many projects at once. Built by [Originate](https://weareoriginate.com) to manage Claude Code sessions without juggling terminal windows, and released as open source.
 
 - Tabbed sessions with a folder sidebar. Pick your code directory once and every new tab starts there.
+- Named projects with their own tab sets, switched from the sidebar.
 - Split panes: up to four terminals per tab (`Cmd+D` right, `Cmd+Shift+D` down), and tabs can be merged into one split view.
+- In-app browser beside each terminal (`Cmd+Shift+B`) with its own tabs, for localhost dev servers, docs, and reports.
 - Knows what's running: each pane detects its AI CLI (Claude Code, Codex, Gemini, Aider) and shows it.
 - Notifications with sound when a background session finishes and needs you.
 - Full session restore on relaunch, including terminal scrollback.
@@ -46,6 +48,18 @@ curl -fsSL https://claude.ai/install.sh | bash
 ```
 
 or with Homebrew: `brew install --cask claude-code`. The in-app help panel walks through this too.
+
+## The in-app browser and AI sessions
+
+Each tab can open a browser panel next to the terminal (globe icon in the tab bar, or `Cmd+Shift+B`), with its own tabs, address bar, and support for web pages, localhost servers, HTML files, and PDFs.
+
+Shells spawned by the app are wired into it automatically, no configuration needed:
+
+- Clicking a URL in terminal output opens it in the panel (`Cmd+click` for your system browser).
+- `open <url>` and `open <document>` route to the panel on macOS; apps, folders, and flags still use the real `open`.
+- `appopen <url-or-file>` opens anything in the panel explicitly, and `$BROWSER` is set to it for CLIs that honour it.
+
+This works when AI CLIs like Claude Code run those commands too. The transport is a local socket, so it works even when a tool captures command output. To make Claude Code open documents proactively, add the snippet from the in-app help panel to your `~/.claude/CLAUDE.md`.
 
 ## Build from source
 

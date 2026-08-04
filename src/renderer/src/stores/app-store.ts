@@ -64,6 +64,20 @@ export interface Pane {
   agent?: AgentId | null
 }
 
+// One page open in a tab's in-app browser panel
+export interface BrowserTab {
+  id: string
+  /** Current URL (updated as the webview navigates; initial src on mount/restore) */
+  url: string
+  title: string
+}
+
+export interface TabBrowserState {
+  open: boolean
+  tabs: BrowserTab[]
+  activeTabId: string | null
+}
+
 export interface Tab {
   id: string
   label: string
@@ -75,6 +89,8 @@ export interface Tab {
   hasActivity: boolean
   isBusy: boolean
   notificationSound?: SoundId
+  /** In-app browser panel: undefined until first opened */
+  browser?: TabBrowserState
 }
 
 export function getActivePane(tab: Tab): Pane {
@@ -135,6 +151,17 @@ interface AppState {
   mergeTabIntoTab: (sourceTabId: string, targetTabId: string) => void
   /** Move a pane out of a split into its own tab */
   popPaneToTab: (tabId: string, paneId: string) => void
+
+  // In-app browser (per working tab)
+  toggleTabBrowser: (tabId: string) => void
+  /** Open a URL in a new browser tab (defaults to the active working tab) */
+  addBrowserTab: (tabId: string, url?: string) => void
+  closeBrowserTab: (tabId: string, browserTabId: string) => void
+  setActiveBrowserTab: (tabId: string, browserTabId: string) => void
+  updateBrowserTab: (tabId: string, browserTabId: string, patch: Partial<Pick<BrowserTab, 'url' | 'title'>>) => void
+  /** Browser panel width as a fraction of the tab content area (persisted) */
+  browserSplit: number
+  setBrowserSplit: (fraction: number) => void
 
   // Per-tab sidebar state
   sidebarExpandedPaths: Record<string, string[]>
@@ -561,6 +588,88 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     set({ tabs, activeTabId: newTab.id })
   },
 
+  // In-app browser
+  toggleTabBrowser: (tabId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const browser = t.browser ?? { open: false, tabs: [], activeTabId: null }
+        if (!browser.open && browser.tabs.length === 0) {
+          // First open: start with a blank tab
+          const bt: BrowserTab = { id: crypto.randomUUID(), url: 'about:blank', title: 'New Tab' }
+          return { ...t, browser: { open: true, tabs: [bt], activeTabId: bt.id } }
+        }
+        return { ...t, browser: { ...browser, open: !browser.open } }
+      })
+    })),
+
+  addBrowserTab: (tabId, url) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const browser = t.browser ?? { open: false, tabs: [], activeTabId: null }
+        const bt: BrowserTab = {
+          id: crypto.randomUUID(),
+          url: url ?? 'about:blank',
+          title: url ? url : 'New Tab'
+        }
+        return { ...t, browser: { open: true, tabs: [...browser.tabs, bt], activeTabId: bt.id } }
+      })
+    })),
+
+  closeBrowserTab: (tabId, browserTabId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        if (t.id !== tabId || !t.browser) return t
+        const index = t.browser.tabs.findIndex((bt) => bt.id === browserTabId)
+        if (index === -1) return t
+        const tabs = t.browser.tabs.filter((bt) => bt.id !== browserTabId)
+        // Last browser tab closed: hide the panel too
+        if (tabs.length === 0) {
+          return { ...t, browser: { open: false, tabs: [], activeTabId: null } }
+        }
+        const activeTabId =
+          t.browser.activeTabId === browserTabId
+            ? tabs[Math.min(index, tabs.length - 1)].id
+            : t.browser.activeTabId
+        return { ...t, browser: { ...t.browser, tabs, activeTabId } }
+      })
+    })),
+
+  setActiveBrowserTab: (tabId, browserTabId) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId && t.browser
+          ? { ...t, browser: { ...t.browser, activeTabId: browserTabId } }
+          : t
+      )
+    })),
+
+  updateBrowserTab: (tabId, browserTabId, patch) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId && t.browser
+          ? {
+              ...t,
+              browser: {
+                ...t.browser,
+                tabs: t.browser.tabs.map((bt) => (bt.id === browserTabId ? { ...bt, ...patch } : bt))
+              }
+            }
+          : t
+      )
+    })),
+
+  browserSplit: (() => {
+    const stored = Number(localStorage.getItem('browser-split'))
+    return stored >= 0.2 && stored <= 0.8 ? stored : 0.45
+  })(),
+  setBrowserSplit: (fraction) => {
+    const clamped = Math.min(0.8, Math.max(0.2, fraction))
+    localStorage.setItem('browser-split', String(clamped))
+    set({ browserSplit: clamped })
+  },
+
   // Per-tab sidebar expanded paths
   sidebarExpandedPaths: {},
 
@@ -680,6 +789,13 @@ export function getSessionSnapshot(): SessionData {
         sidebarRoot: tab.sidebarRoot,
         splitDirection: tab.splitDirection,
         activePaneId: tab.activePaneId,
+        browser: tab.browser && tab.browser.tabs.length
+          ? {
+              open: tab.browser.open,
+              tabs: tab.browser.tabs.map((bt) => ({ id: bt.id, url: bt.url, title: bt.title })),
+              activeTabId: tab.browser.activeTabId
+            }
+          : undefined,
         panes: tab.panes
           .filter(p => p.cwd)
           .map(p => ({
@@ -742,6 +858,16 @@ export function restoreFromSnapshot(data: SessionData): void {
       sidebarRoot: st.sidebarRoot,
       hasActivity: false,
       isBusy: false,
+      browser: st.browser
+        ? {
+            open: st.browser.open,
+            tabs: st.browser.tabs,
+            activeTabId:
+              st.browser.activeTabId && st.browser.tabs.some((bt) => bt.id === st.browser!.activeTabId)
+                ? st.browser.activeTabId
+                : st.browser.tabs[0]?.id ?? null
+          }
+        : undefined,
     }
   })
 

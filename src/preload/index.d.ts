@@ -26,6 +26,13 @@ export interface SerializedTab {
   scrollback?: string
   cols?: number
   rows?: number
+  browser?: SerializedBrowser
+}
+
+export interface SerializedBrowser {
+  open: boolean
+  tabs: { id: string; url: string; title: string }[]
+  activeTabId: string | null
 }
 
 export interface SessionData {
@@ -86,6 +93,7 @@ export interface ElectronAPI {
 
   // Shell
   openExternal: (url: string) => Promise<void>
+  onBrowserOpenUrl: (callback: (url: string, paneId?: string) => void) => () => void
   setZoomFactor: (factor: number) => void
 
   // Sidebar watcher

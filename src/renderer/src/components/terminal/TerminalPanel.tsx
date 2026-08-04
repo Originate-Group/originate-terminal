@@ -80,8 +80,19 @@ function getOrCreateTerminal(paneId: string): CachedTerminal {
 
   const fitAddon = new FitAddon()
   terminal.loadAddon(fitAddon)
-  terminal.loadAddon(new WebLinksAddon((_event, url) => {
-    window.api.openExternal(url)
+  // Links open in the tab's in-app browser; Cmd/Ctrl+click for the system browser
+  terminal.loadAddon(new WebLinksAddon((event, url) => {
+    if (event.metaKey || event.ctrlKey) {
+      window.api.openExternal(url)
+      return
+    }
+    const state = useAppStore.getState()
+    const tab = state.findTabByPaneId(paneId)
+    if (tab) {
+      state.addBrowserTab(tab.id, url)
+    } else {
+      window.api.openExternal(url)
+    }
   }))
 
   const serializeAddon = new SerializeAddon()

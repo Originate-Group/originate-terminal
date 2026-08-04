@@ -1,6 +1,9 @@
 import * as pty from 'node-pty'
 import { BrowserWindow, app, Notification } from 'electron'
 import { execFile } from 'child_process'
+import { mkdirSync, writeFileSync, chmodSync, unlinkSync } from 'fs'
+import { createServer, type Server } from 'net'
+import { join } from 'path'
 
 interface PtyInstance {
   proc: pty.IPty
@@ -8,6 +11,85 @@ interface PtyInstance {
   timer: ReturnType<typeof setTimeout> | null
   rollingBuffer: string
   spawnedAt: number
+  /** Partial in-app-browser OSC sequence held back across data chunks */
+  oscCarry: string
+}
+
+// In-app browser escape sequence, emitted by the bundled `appopen` shell
+// command: ESC ] 51337 ; OriginateOpen ; <url> BEL
+const OSC_OPEN_MARKER = '\x1b]51337;OriginateOpen;'
+// eslint-disable-next-line no-control-regex
+const OSC_OPEN_RE = /\x1b\]51337;OriginateOpen;([^\x07]*)\x07/g
+
+// Write the `appopen` helper into userData/bin so app-spawned shells can open
+// URLs and files in the tab's in-app browser. Returns the bin dir, or null.
+function ensureAppOpenBin(): string | null {
+  if (process.platform === 'win32') return null
+  try {
+    const binDir = join(app.getPath('userData'), 'bin')
+    mkdirSync(binDir, { recursive: true })
+    const scriptPath = join(binDir, 'appopen')
+    writeFileSync(
+      scriptPath,
+      `#!/bin/sh
+# Originate Terminal: open URLs or files in this tab's in-app browser panel.
+# Usage: appopen <url-or-file> [...]. Also wired as $BROWSER in app shells.
+# Primary transport is the app's unix socket (works even when a tool captures
+# stdout, e.g. AI CLIs running shell commands); falls back to an escape
+# sequence on the tty for plain interactive use.
+if [ $# -eq 0 ]; then
+  echo "usage: appopen <url-or-file> [...]" >&2
+  exit 1
+fi
+for arg in "$@"; do
+  case "$arg" in
+    http://*|https://*|file://*|about:*) target="$arg" ;;
+    /*) target="file://$arg" ;;
+    *) target="file://$(pwd)/$arg" ;;
+  esac
+  sent=""
+  if [ -n "$ORIGINATE_TERMINAL_SOCKET" ] && [ -S "$ORIGINATE_TERMINAL_SOCKET" ] && command -v nc >/dev/null 2>&1; then
+    if printf 'open\\n%s\\n%s\\n' "\${ORIGINATE_PANE_ID:-}" "$target" | nc -U -w 2 "$ORIGINATE_TERMINAL_SOCKET" >/dev/null 2>&1; then
+      sent=1
+    fi
+  fi
+  if [ -z "$sent" ]; then
+    if { : > /dev/tty; } 2>/dev/null; then
+      printf '\\033]51337;OriginateOpen;%s\\007' "$target" > /dev/tty
+    else
+      printf '\\033]51337;OriginateOpen;%s\\007' "$target"
+    fi
+  fi
+done
+`
+    )
+    chmodSync(scriptPath, 0o755)
+
+    // Shim `open` so browser-bound calls (localhost URLs, html/pdf docs) land
+    // in the in-app browser; everything else falls through to the real open.
+    if (process.platform === 'darwin') {
+      const openPath = join(binDir, 'open')
+      writeFileSync(
+        openPath,
+        `#!/bin/sh
+# Originate Terminal shim: route browser-bound \`open\` calls to the in-app
+# browser panel. Apps, folders and flagged invocations use the real open.
+if [ $# -eq 1 ]; then
+  case "$1" in
+    http://*|https://*|*.html|*.htm|*.pdf|*.svg|*.md)
+      exec "$(dirname "$0")/appopen" "$1" ;;
+  esac
+fi
+exec /usr/bin/open "$@"
+`
+      )
+      chmodSync(openPath, 0o755)
+    }
+    return binDir
+  } catch (err) {
+    console.error('[pty] Failed to install appopen helper:', err)
+    return null
+  }
 }
 
 const BATCH_INTERVAL = 16 // ~1 frame at 60fps
@@ -58,9 +140,96 @@ export class PtyManager {
   private lastAgents = new Map<string, string | null>()
   private agentPollTimer: ReturnType<typeof setInterval> | null = null
 
+  // Directory holding the appopen/open helpers, installed once per app run
+  private static appOpenBinDir: string | null | undefined
+  // Unix socket the appopen helper talks to (survives stdout capture by tools)
+  private openServer: Server | null = null
+  private openSocketPath: string | null = null
+
   constructor(win: BrowserWindow) {
     this.win = win
     this.agentPollTimer = setInterval(() => this.pollAgents(), AGENT_POLL_MS)
+    if (PtyManager.appOpenBinDir === undefined) {
+      PtyManager.appOpenBinDir = ensureAppOpenBin()
+    }
+    if (PtyManager.appOpenBinDir) this.startOpenServer()
+  }
+
+  private startOpenServer(): void {
+    const sockPath = join(app.getPath('userData'), 'appopen.sock')
+    try {
+      unlinkSync(sockPath)
+    } catch {
+      // No stale socket
+    }
+    const server = createServer((socket) => {
+      let buf = ''
+      socket.on('data', (chunk) => {
+        buf += chunk.toString('utf8')
+        if (buf.length > 8192) socket.destroy()
+      })
+      socket.on('end', () => {
+        socket.end()
+        const [command, paneId, url] = buf.split('\n')
+        if (command !== 'open' || !url) return
+        try {
+          const protocol = new URL(url).protocol
+          if (!['https:', 'http:', 'file:', 'about:'].includes(protocol)) return
+        } catch {
+          return
+        }
+        if (!this.win.isDestroyed()) {
+          this.win.webContents.send('browser:open-url', url, paneId || undefined)
+        }
+      })
+      socket.on('error', () => socket.destroy())
+    })
+    server.on('error', (err) => {
+      console.error('[pty] appopen socket server error:', err)
+    })
+    server.listen(sockPath, () => {
+      this.openSocketPath = sockPath
+    })
+    this.openServer = server
+  }
+
+  // Strip appopen escape sequences from pty output and forward them to the
+  // renderer as browser open requests for this pane's tab. Handles sequences
+  // split across data chunks via a small carry buffer.
+  private extractOpenRequests(tabId: string, instance: PtyInstance, data: string): string {
+    let combined = instance.oscCarry + data
+    instance.oscCarry = ''
+    // Fast path: no ESC anywhere means no marker and no partial marker
+    if (!combined.includes('\x1b')) return combined
+
+    combined = combined.replace(OSC_OPEN_RE, (_match, url: string) => {
+      if (url && !this.win.isDestroyed()) {
+        this.win.webContents.send('browser:open-url', url, tabId)
+      }
+      return ''
+    })
+
+    // A sequence may be cut mid-chunk: hold back an unterminated marker, or a
+    // tail that could be the start of one, until the next chunk completes it
+    const markerStart = combined.lastIndexOf(OSC_OPEN_MARKER)
+    if (markerStart !== -1 && !combined.includes('\x07', markerStart)) {
+      instance.oscCarry = combined.slice(markerStart)
+      combined = combined.slice(0, markerStart)
+    } else {
+      for (let i = Math.min(OSC_OPEN_MARKER.length - 1, combined.length); i > 0; i--) {
+        if (combined.endsWith(OSC_OPEN_MARKER.slice(0, i))) {
+          instance.oscCarry = combined.slice(combined.length - i)
+          combined = combined.slice(0, combined.length - i)
+          break
+        }
+      }
+    }
+    // Never let a malformed sequence buffer output forever
+    if (instance.oscCarry.length > 4096) {
+      combined += instance.oscCarry
+      instance.oscCarry = ''
+    }
+    return combined
   }
 
   private pollAgents(): void {
@@ -142,6 +311,16 @@ export class PtyManager {
     const env = { ...process.env } as Record<string, string>
     delete env['CLAUDECODE']
 
+    // Wire the in-app browser: appopen (and the open shim) on PATH, and
+    // $BROWSER so URL-opening CLIs land in the panel
+    if (PtyManager.appOpenBinDir) {
+      env['PATH'] = PtyManager.appOpenBinDir + ':' + (env['PATH'] ?? '')
+      env['BROWSER'] = join(PtyManager.appOpenBinDir, 'appopen')
+      env['ORIGINATE_TERMINAL'] = '1'
+      env['ORIGINATE_PANE_ID'] = tabId
+      if (this.openSocketPath) env['ORIGINATE_TERMINAL_SOCKET'] = this.openSocketPath
+    }
+
     const proc = pty.spawn(shell, [], {
       name: 'xterm-256color',
       cols: 80,
@@ -155,11 +334,13 @@ export class PtyManager {
       buffer: '',
       timer: null,
       rollingBuffer: '',
-      spawnedAt: Date.now()
+      spawnedAt: Date.now(),
+      oscCarry: ''
     }
     this.ptys.set(tabId, instance)
 
-    proc.onData((data: string) => {
+    proc.onData((rawData: string) => {
+      const data = this.extractOpenRequests(tabId, instance, rawData)
       instance.buffer += data
 
       // Background tab detection
@@ -267,6 +448,8 @@ export class PtyManager {
   }
 
   destroyAll(): void {
+    this.openServer?.close()
+    this.openServer = null
     for (const [tabId, instance] of this.ptys) {
       instance.proc.kill()
       if (instance.timer) clearTimeout(instance.timer)

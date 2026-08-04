@@ -23,11 +23,19 @@ interface SerializedTab {
   panes?: SerializedPane[]
   activePaneId?: string
   splitDirection?: 'row' | 'column'
+  // In-app browser panel state (v3+)
+  browser?: SerializedBrowser
   // v1 legacy format (single terminal per tab)
   cwd?: string
   scrollback?: string
   cols?: number
   rows?: number
+}
+
+interface SerializedBrowser {
+  open: boolean
+  tabs: { id: string; url: string; title: string }[]
+  activeTabId: string | null
 }
 
 interface SessionData {
@@ -92,6 +100,9 @@ interface ElectronAPI {
   // Shell
   openExternal: (url: string) => Promise<void>
   setZoomFactor: (factor: number) => void
+
+  // In-app browser
+  onBrowserOpenUrl: (callback: (url: string, paneId?: string) => void) => () => void
 
   // Sidebar watcher
   sidebarWatch: (rootPath: string) => Promise<void>

@@ -18,6 +18,12 @@ export interface SerializedTab {
   panes?: SerializedPane[]
   activePaneId?: string
   splitDirection?: 'row' | 'column'
+  // In-app browser panel state
+  browser?: {
+    open: boolean
+    tabs: { id: string; url: string; title: string }[]
+    activeTabId: string | null
+  }
   // v1 legacy format (single terminal per tab)
   cwd?: string
   scrollback?: string

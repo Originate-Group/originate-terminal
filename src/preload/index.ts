@@ -23,11 +23,19 @@ export interface SerializedTab {
   panes?: SerializedPane[]
   activePaneId?: string
   splitDirection?: 'row' | 'column'
+  // In-app browser panel state (v3+)
+  browser?: SerializedBrowser
   // v1 legacy format (single terminal per tab)
   cwd?: string
   scrollback?: string
   cols?: number
   rows?: number
+}
+
+export interface SerializedBrowser {
+  open: boolean
+  tabs: { id: string; url: string; title: string }[]
+  activeTabId: string | null
 }
 
 export interface SessionData {
@@ -181,6 +189,16 @@ const api = {
 
   // Shell
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+
+  // In-app browser: open requests from webview popups (no paneId) and from
+  // the appopen shell helper (paneId = originating pane)
+  onBrowserOpenUrl: (callback: (url: string, paneId?: string) => void): (() => void) => {
+    const handler = (_event: unknown, url: string, paneId?: string): void => callback(url, paneId)
+    ipcRenderer.on('browser:open-url', handler)
+    return () => {
+      ipcRenderer.removeListener('browser:open-url', handler)
+    }
+  },
 
   // Interface scale (whole-window zoom)
   setZoomFactor: (factor: number): void => webFrame.setZoomFactor(factor),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PanelLeftOpen, Terminal, Plus, Columns2, Rows2 } from 'lucide-react'
+import { BrowserPanel } from '@/components/browser/BrowserPanel'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import {
@@ -142,7 +143,7 @@ function PaneGrid({
     <div
       className="flex-1 min-h-0 gap-px bg-border"
       style={{
-        display: isActive ? 'grid' : 'none',
+        display: 'grid',
         ...paneGridStyle(panes.length, tab.splitDirection)
       }}
     >
@@ -163,6 +164,41 @@ function PaneGrid({
   )
 }
 
+// Draggable divider between the terminal area and the browser panel.
+// A fullscreen overlay during the drag keeps pointer events away from webviews.
+function BrowserSplitDivider() {
+  const setBrowserSplit = useAppStore((s) => s.setBrowserSplit)
+  const [dragging, setDragging] = useState(false)
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const container = e.currentTarget.parentElement
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    setDragging(true)
+
+    const onMove = (ev: PointerEvent): void => {
+      setBrowserSplit((rect.right - ev.clientX) / rect.width)
+    }
+    const onUp = (): void => {
+      setDragging(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  return (
+    <>
+      <div
+        className="w-1 shrink-0 cursor-col-resize bg-border hover:bg-accent/50 transition-colors"
+        onPointerDown={handlePointerDown}
+      />
+      {dragging && <div className="fixed inset-0 z-40 cursor-col-resize" />}
+    </>
+  )
+}
+
 interface ClosingTarget {
   tabId: string
   paneId?: string // set = closing a single pane, not the whole tab
@@ -177,6 +213,7 @@ function App(): React.JSX.Element {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   const tabs = useAppStore((s) => s.tabs)
   const activeTabId = useAppStore((s) => s.activeTabId)
+  const browserSplit = useAppStore((s) => s.browserSplit)
   const [cmdWClosing, setCmdWClosing] = useState<ClosingTarget | null>(null)
 
   // Close button on a split pane: confirm if its terminal is still running
@@ -228,6 +265,7 @@ function App(): React.JSX.Element {
             .join(','),
           sidebarRoots: state.tabs.map(t => t.sidebarRoot).join(','),
           expandedPaths: JSON.stringify(state.sidebarExpandedPaths),
+          browsers: JSON.stringify(state.tabs.map(t => t.browser ?? null)),
         }
       },
       () => {
@@ -332,13 +370,36 @@ function App(): React.JSX.Element {
       window.api.onSessionSaveRequest(() => {
         const snapshot = getSessionSnapshot()
         window.api.sessionSave(snapshot)
+      }),
+
+      // Open requests for the in-app browser: webview popups (no paneId) go
+      // to the active tab; appopen/$BROWSER calls go to the pane's own tab
+      window.api.onBrowserOpenUrl((url, paneId) => {
+        const state = useAppStore.getState()
+        // file:// URLs from shells may carry raw spaces; encode them
+        const clean =
+          url.startsWith('file://') && url.includes(' ')
+            ? 'file://' + encodeURI(url.slice(7))
+            : url
+        const tab = paneId ? state.findTabByPaneId(paneId) : undefined
+        const targetTabId = tab?.id ?? state.activeTabId
+        if (targetTabId) state.addBrowserTab(targetTabId, clean)
       })
     ]
 
     // Split shortcuts: Cmd+D (right) / Cmd+Shift+D (down)
     const handleSplitKey = (e: KeyboardEvent): void => {
       const mod = window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey
-      if (!mod || e.altKey || e.key.toLowerCase() !== 'd') return
+      if (!mod || e.altKey) return
+      // Cmd+Shift+B: toggle the in-app browser for the active tab
+      if (e.key.toLowerCase() === 'b' && e.shiftKey) {
+        e.preventDefault()
+        e.stopPropagation()
+        const state = useAppStore.getState()
+        if (state.activeTabId) state.toggleTabBrowser(state.activeTabId)
+        return
+      }
+      if (e.key.toLowerCase() !== 'd') return
       e.preventDefault()
       e.stopPropagation()
       const state = useAppStore.getState()
@@ -420,23 +481,40 @@ function App(): React.JSX.Element {
             <PanelLeftOpen className="size-4" />
           </button>
         )}
-        <div className="flex flex-col flex-1 overflow-hidden">
+        <div className="relative flex flex-col flex-1 overflow-hidden">
           {tabs.map((tab) => {
-            if (tabHasTerminal(tab)) {
-              return (
-                <PaneGrid
-                  key={tab.id}
-                  tab={tab}
-                  isActive={tab.id === activeTabId}
-                  onClosePaneRequest={requestClosePane}
-                />
-              )
-            }
-            // Tab without cwd: show welcome only if active
-            if (tab.id === activeTabId) {
-              return <WelcomeView key={tab.id} />
-            }
-            return null
+            const isActive = tab.id === activeTabId
+            const hasTerminal = tabHasTerminal(tab)
+            const hasBrowser = !!tab.browser && tab.browser.tabs.length > 0
+            // Inactive tabs without a terminal or browser pages need no DOM
+            if (!isActive && !hasTerminal && !hasBrowser) return null
+            return (
+              // Inactive tabs hide via visibility (not display) so webview
+              // guests keep rendering and never blank out
+              <div
+                key={tab.id}
+                className="flex flex-1 min-h-0 overflow-hidden"
+                style={
+                  isActive
+                    ? {}
+                    : { position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none' }
+                }
+              >
+                {hasTerminal ? (
+                  <PaneGrid tab={tab} isActive={isActive} onClosePaneRequest={requestClosePane} />
+                ) : (
+                  <WelcomeView />
+                )}
+                {tab.browser?.open && (
+                  <>
+                    <BrowserSplitDivider />
+                    <div className="shrink-0 min-w-0 h-full" style={{ width: `${browserSplit * 100}%` }}>
+                      <BrowserPanel tab={tab} />
+                    </div>
+                  </>
+                )}
+              </div>
+            )
           })}
         </div>
       </div>

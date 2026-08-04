@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight } from 'lucide-react'
+import { X, Plus, Volume2, Check, Columns2, SquareArrowOutUpRight, Globe } from 'lucide-react'
 import { useAppStore, tabHasTerminal, tabHasRunningPty, MAX_PANES } from '@/stores/app-store'
 import { AGENT_BADGES, AgentBadge, tabAgents } from '@/lib/project-groups'
 import { playNotificationSound, SOUND_OPTIONS } from '@/lib/notification-sound'
@@ -173,6 +173,29 @@ export function TabBar() {
         >
           <Plus className="size-4" />
         </button>
+
+        <div className="flex-1 min-w-2" />
+
+        {/* In-app browser toggle for the active tab */}
+        {(() => {
+          const activeTab = tabs.find((t) => t.id === activeTabId)
+          const browserOpen = !!activeTab?.browser?.open
+          return (
+            <button
+              className={`flex items-center justify-center shrink-0 w-8 h-9 transition-colors ${
+                browserOpen
+                  ? 'text-accent hover:text-accent/80'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
+              onClick={() => {
+                if (activeTabId) useAppStore.getState().toggleTabBrowser(activeTabId)
+              }}
+              title={`${browserOpen ? 'Close' : 'Open'} browser (${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+B)`}
+            >
+              <Globe className="size-4" />
+            </button>
+          )
+        })()}
       </div>
 
       {/* Tab context menu */}

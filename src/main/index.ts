@@ -47,6 +47,33 @@ process.on('unhandledRejection', (reason) => {
 // Ensure Web Audio API can play without user gesture (belt-and-suspenders for notification chime)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
+// Webview guests (in-app browser): popups open as new browser tabs in the
+// renderer instead of new Electron windows; lock guests to safe protocols.
+app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() !== 'webview') return
+  contents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url)
+      if (['https:', 'http:', 'file:'].includes(parsed.protocol) && win && !win.isDestroyed()) {
+        win.webContents.send('browser:open-url', url)
+      }
+    } catch {
+      // Invalid URL -- ignore
+    }
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    try {
+      const parsed = new URL(url)
+      if (!['https:', 'http:', 'file:', 'about:'].includes(parsed.protocol)) {
+        event.preventDefault()
+      }
+    } catch {
+      event.preventDefault()
+    }
+  })
+})
+
 app.whenReady().then(async () => {
   win = createMainWindow()
   createApplicationMenu(win)

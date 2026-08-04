@@ -112,6 +112,46 @@ function SetupSection() {
   )
 }
 
+const CLAUDE_MD_SNIPPET = `## In-App Browser
+When ORIGINATE_TERMINAL=1 is set, show me URLs, localhost servers, HTML
+reports, and PDFs by running \`open <url-or-path>\` in Bash (it routes to the
+in-app browser beside the terminal). Use \`appopen <target>\` for other files.
+Run the command instead of printing the path.`
+
+function BrowserSection() {
+  return (
+    <div className="px-3 py-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Globe className="size-4 text-muted-foreground" />
+        <span className="text-xs font-medium text-sidebar-foreground uppercase tracking-wider">In-App Browser</span>
+      </div>
+      <div className="space-y-3 pl-6">
+        <p className="text-sm text-sidebar-foreground">
+          Every tab has a browser panel (globe icon, or Cmd+Shift+B) with its own tabs.
+          Inside app shells, <code className="font-mono text-xs">open</code> calls for URLs and
+          documents, <code className="font-mono text-xs">appopen</code>, and{' '}
+          <code className="font-mono text-xs">$BROWSER</code> all route pages into the panel
+          automatically, including when Claude Code or other AI CLIs run them. Clicking links in
+          terminal output opens them there too (Cmd+click for your system browser).
+        </p>
+        <p className="text-sm text-sidebar-foreground font-medium">
+          Optional: make Claude prefer it
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Add this to your <code className="font-mono">~/.claude/CLAUDE.md</code> so Claude opens
+          documents for you instead of printing paths:
+        </p>
+        <div className="flex items-start gap-1 bg-muted/50 rounded">
+          <pre className="flex-1 font-mono text-[11px] text-accent px-2 py-1.5 whitespace-pre-wrap">
+            {CLAUDE_MD_SNIPPET}
+          </pre>
+          <CopyButton text={CLAUDE_MD_SNIPPET} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function HelpPanelContent() {
   return (
     <ScrollArea className="flex-1">
@@ -119,6 +159,11 @@ export function HelpPanelContent() {
         {/* Setup section (inline install guide) */}
         <div className="mb-2">
           <SetupSection />
+        </div>
+
+        {/* In-app browser integration */}
+        <div className="mb-2">
+          <BrowserSection />
         </div>
 
         {/* Link sections */}

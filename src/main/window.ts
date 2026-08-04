@@ -34,7 +34,9 @@ export function createMainWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // In-app browser panels render sites in <webview> guests
+      webviewTag: true
     }
   })
 
