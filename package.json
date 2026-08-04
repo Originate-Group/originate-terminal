@@ -1,6 +1,6 @@
 {
   "name": "originate-terminal",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Originate Terminal - Manage Claude Code sessions across clients and departments",
   "main": "./out/main/index.js",
   "author": "Originate <hello@originate.com>",
