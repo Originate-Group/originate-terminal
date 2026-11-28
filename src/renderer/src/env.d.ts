@@ -72,8 +72,6 @@ interface ElectronAPI {
 
   // Filesystem
   listDirectory: (dirPath: string, showHidden?: boolean) => Promise<DirEntry[]>
-  hasPlanning: (dirPath: string) => Promise<boolean>
-  hasPlanningBatch: (dirPaths: string[]) => Promise<boolean[]>
 
   // Dialogs
   openFolderDialog: (defaultPath?: string) => Promise<string | null>
@@ -103,6 +101,16 @@ interface ElectronAPI {
 
   // In-app browser
   onBrowserOpenUrl: (callback: (url: string, paneId?: string) => void) => () => void
+
+  // In-app browser observations
+  onToggleBrowserAnnotation: (callback: () => void) => () => void
+  observationSave: (payload: {
+    projectRoot: string
+    page: string
+    title: string
+    points: Array<{ x: number; y: number }>
+    viewport: { width: number; height: number }
+  }) => Promise<{ observationPath: string; latestObservationPath: string }>
 
   // Sidebar watcher
   sidebarWatch: (rootPath: string) => Promise<void>

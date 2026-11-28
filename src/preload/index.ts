@@ -45,6 +45,14 @@ export interface SessionData {
   sidebarExpandedPaths: Record<string, string[]>
 }
 
+export interface ObservationSavePayload {
+  projectRoot: string
+  page: string
+  title: string
+  points: Array<{ x: number; y: number }>
+  viewport: { width: number; height: number }
+}
+
 export interface UpdateInfo {
   version: string
   currentVersion: string
@@ -100,10 +108,6 @@ const api = {
     showHidden?: boolean
   ): Promise<{ name: string; path: string; isDirectory: boolean }[]> =>
     ipcRenderer.invoke('fs:list-directory', dirPath, showHidden ?? false),
-  hasPlanning: (dirPath: string): Promise<boolean> =>
-    ipcRenderer.invoke('fs:has-planning', dirPath),
-  hasPlanningBatch: (dirPaths: string[]): Promise<boolean[]> =>
-    ipcRenderer.invoke('fs:has-planning-batch', dirPaths),
 
   // Dialogs
   openFolderDialog: (defaultPath?: string): Promise<string | null> =>
@@ -189,6 +193,19 @@ const api = {
 
   // Shell
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+
+  // In-app browser observations
+  onToggleBrowserAnnotation: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('browser:toggle-annotation', handler)
+    return () => {
+      ipcRenderer.removeListener('browser:toggle-annotation', handler)
+    }
+  },
+  observationSave: (
+    payload: ObservationSavePayload
+  ): Promise<{ observationPath: string; latestObservationPath: string }> =>
+    ipcRenderer.invoke('observation:save', payload),
 
   // In-app browser: open requests from webview popups (no paneId) and from
   // the appopen shell helper (paneId = originating pane)

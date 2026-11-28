@@ -4,7 +4,6 @@ import {
   FolderOpen,
   ChevronRight,
   ChevronDown,
-  LayoutGrid,
   FolderPlus,
   FilePlus,
   ExternalLink,
@@ -58,9 +57,7 @@ export function FolderItem({
     try {
       const entries = await window.api.listDirectory(node.path, showHidden)
       const dirs = entries.filter((e) => e.isDirectory)
-      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
-      const dirsWithPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
-      childrenCache.set(node.path, dirsWithPlanning)
+      childrenCache.set(node.path, dirs)
       rerender((n) => n + 1)
     } finally {
       loadingRef.current = false
@@ -167,9 +164,6 @@ export function FolderItem({
                 <Folder className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               <span className="truncate">{node.name}</span>
-              {node.hasPlanning && (
-                <LayoutGrid className="size-3 shrink-0 text-accent ml-auto" />
-              )}
             </button>
           </div>
         </ContextMenu.Trigger>

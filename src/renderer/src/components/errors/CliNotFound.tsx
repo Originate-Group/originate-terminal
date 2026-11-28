@@ -73,21 +73,26 @@ export function CliNotFound() {
           </div>
         </div>
 
-        {/* Check again button */}
-        <Button
-          className="bg-accent text-accent-foreground hover:bg-accent/90"
-          onClick={handleCheckAgain}
-          disabled={checking}
-        >
-          {checking ? (
-            <>
-              <Loader2 className="size-4 animate-spin" />
-              Checking...
-            </>
-          ) : (
-            'Check Again'
-          )}
-        </Button>
+        <div className="flex items-center justify-center gap-2">
+          <Button
+            className="bg-accent text-accent-foreground hover:bg-accent/90"
+            onClick={handleCheckAgain}
+            disabled={checking}
+          >
+            {checking ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Checking...
+              </>
+            ) : (
+              'Check Again'
+            )}
+          </Button>
+          {/* Codex, Gemini CLI, Aider or a plain shell work without Claude Code */}
+          <Button variant="outline" onClick={() => setCliStatus({ available: false })}>
+            Continue Without It
+          </Button>
+        </div>
       </div>
     </div>
   )

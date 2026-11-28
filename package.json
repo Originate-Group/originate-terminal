@@ -1,9 +1,9 @@
 {
   "name": "originate-terminal",
   "version": "2.4.0",
-  "description": "Originate Terminal - Manage Claude Code sessions across clients and departments",
+  "description": "A desktop terminal for running Claude Code and other AI CLIs across all your projects",
   "main": "./out/main/index.js",
-  "author": "Originate <hello@originate.com>",
+  "author": "Originate <hello@weareoriginate.com>",
   "homepage": "https://github.com/Originate-Group/originate-terminal",
   "scripts": {
     "format": "prettier --write .",

@@ -12,19 +12,22 @@ export interface CliCheckResult {
 
 export async function checkClaudeCli(): Promise<CliCheckResult> {
   try {
-    // Find claude on PATH (async, does not block main process)
-    const { stdout: claudePath } = await execFileAsync('which', ['claude'], {
+    // Find claude on PATH (async, does not block main process).
+    // Windows has `where` instead of `which` and may list several matches.
+    const finder = process.platform === 'win32' ? 'where' : 'which'
+    const { stdout } = await execFileAsync(finder, ['claude'], {
       timeout: 5000
     })
+    const claudePath = stdout.split(/\r?\n/)[0].trim()
 
     // Verify it's actually runnable
-    await execFileAsync(claudePath.trim(), ['--version'], {
+    await execFileAsync(claudePath, ['--version'], {
       timeout: 10000
     })
 
     return {
       available: true,
-      path: claudePath.trim()
+      path: claudePath
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

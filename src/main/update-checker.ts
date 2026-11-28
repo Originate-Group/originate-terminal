@@ -88,10 +88,12 @@ export class UpdateChecker {
         return null
       }
 
+      // Releases can carry one installer per CPU architecture: prefer ours
       const suffix = getPlatformAssetSuffix()
-      const platformAsset = suffix
-        ? release.assets.find((a) => a.name.endsWith(suffix))
-        : undefined
+      const candidates = suffix ? release.assets.filter((a) => a.name.endsWith(suffix)) : []
+      const platformAsset =
+        candidates.find((a) => a.name.includes(process.arch)) ??
+        (candidates.length === 1 ? candidates[0] : undefined)
 
       const info: UpdateInfo = {
         version: remoteVersion,

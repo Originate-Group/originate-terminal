@@ -12,4 +12,5 @@ interface WebviewElement extends HTMLElement {
   reload(): void
   stop(): void
   isLoading(): boolean
+  executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>
 }

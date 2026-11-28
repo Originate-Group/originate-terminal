@@ -7,7 +7,6 @@ export interface TreeNode {
   name: string
   path: string
   isDirectory: boolean
-  hasPlanning?: boolean
 }
 
 const CODE_EXTS = new Set([

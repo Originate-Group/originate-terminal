@@ -15,7 +15,7 @@ A desktop terminal for running AI coding sessions across many projects at once. 
 
 ### macOS
 
-1. Download the latest `.dmg` from [Releases](../../releases/latest).
+1. Download the latest `.dmg` from [Releases](../../releases/latest): `arm64` for Apple Silicon (M1 and later), `x64` for Intel Macs.
 2. Open it and drag **Originate Terminal** into Applications.
 3. The app is not notarised by Apple, so macOS will block the first launch ("Apple could not verify..." or "app is damaged"). Clear it once in Terminal:
 
@@ -41,7 +41,7 @@ chmod +x originate-terminal-*.AppImage
 
 ### Prerequisite: an AI CLI
 
-The app hosts real terminals, so you need at least one AI CLI installed. For Claude Code:
+The app hosts real terminals, so you need at least one AI CLI installed. It checks for Claude Code on launch; if you use a different CLI, choose **Continue Without It**. For Claude Code:
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash

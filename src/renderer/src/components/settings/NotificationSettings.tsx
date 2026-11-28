@@ -3,6 +3,7 @@ import { useAppStore } from '@/stores/app-store'
 import { cn } from '@/lib/utils'
 import { SOUND_OPTIONS, playNotificationSound } from '@/lib/notification-sound'
 import type { SoundId } from '@/lib/notification-sound'
+import { TERMINAL_FONT_OPTIONS, terminalFontStack } from '@/lib/terminal-fonts'
 
 
 export function NotificationSettings() {
@@ -16,6 +17,8 @@ export function NotificationSettings() {
   const setFontSize = useAppStore((s) => s.setFontSize)
   const lineHeight = useAppStore((s) => s.lineHeight)
   const setLineHeight = useAppStore((s) => s.setLineHeight)
+  const terminalFont = useAppStore((s) => s.terminalFont)
+  const setTerminalFont = useAppStore((s) => s.setTerminalFont)
 
   const defaultRoot = useAppStore((s) => s.defaultRoot)
   const setDefaultRoot = useAppStore((s) => s.setDefaultRoot)
@@ -151,6 +154,31 @@ export function NotificationSettings() {
                   onChange={(e) => setLineHeight(Number(e.target.value))}
                   className="w-full h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-accent [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent [&::-webkit-slider-thumb]:cursor-pointer"
                 />
+              </div>
+              <div className="space-y-2">
+                <span className="text-sm text-sidebar-foreground">Font</span>
+                <div className="grid gap-1.5">
+                  {TERMINAL_FONT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => setTerminalFont(opt.id)}
+                      className={cn(
+                        "px-3 py-2 rounded-md text-left transition-colors",
+                        terminalFont === opt.id
+                          ? "bg-accent/15 text-accent border border-accent/30"
+                          : "bg-muted/30 text-sidebar-foreground hover:bg-muted/60 border border-transparent"
+                      )}
+                    >
+                      <div className="text-sm" style={{ fontFamily: terminalFontStack(opt.id) }}>
+                        {opt.label}
+                      </div>
+                      <div className="text-xs text-muted-foreground" style={{ fontFamily: terminalFontStack(opt.id) }}>
+                        0O 1lI rn m {'{}'} =&gt; ~/code $
+                      </div>
+                      <div className="text-xs text-muted-foreground">{opt.description}</div>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 

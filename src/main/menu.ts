@@ -65,6 +65,12 @@ export function createApplicationMenu(win: BrowserWindow): void {
     {
       label: 'View',
       submenu: [
+        {
+          label: 'Draw Browser Observation',
+          accelerator: 'CmdOrCtrl+Alt+B',
+          click: (): void => win.webContents.send('browser:toggle-annotation')
+        },
+        { type: 'separator' },
         ...(is.dev
           ? [
               { role: 'reload' as const },

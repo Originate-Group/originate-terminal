@@ -1,4 +1,4 @@
-appId: com.originate.terminal
+appId: com.weareoriginate.terminal
 productName: Originate Terminal
 directories:
   buildResources: build
@@ -11,15 +11,23 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+afterPack: build/after-pack.cjs
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools
   entitlementsInherit: build/entitlements.mac.plist
   identity: null
   notarize: false
+  # Use node-pty's per-arch prebuilds, not the locally compiled (host-arch)
+  # build/, so Apple Silicon and Intel builds each get the right binary
+  files:
+    - '!node_modules/node-pty/build/**'
+    - '!node_modules/node-pty/prebuilds/win32-*/**'
   target:
-    - dmg
-    - zip
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
 dmg:
   background: build/background.png
   iconSize: 80
@@ -38,7 +46,7 @@ dmg:
       y: 190
       type: link
       path: /Applications
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${arch}.${ext}
 win:
   icon: build/icon.ico
   target:

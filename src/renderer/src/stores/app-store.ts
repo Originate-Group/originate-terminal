@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
-import { getScrollback, getTerminalDimensions, applyDisplaySettings } from '@/components/terminal/TerminalPanel'
+import { getScrollback, getTerminalDimensions, applyDisplaySettings, applyTerminalFont } from '@/components/terminal/TerminalPanel'
 import type { SoundId } from '@/lib/notification-sound'
+import { DEFAULT_TERMINAL_FONT, isTerminalFontId } from '@/lib/terminal-fonts'
+import type { TerminalFontId } from '@/lib/terminal-fonts'
 
 // User-configurable default code directory (persisted to localStorage).
 // Empty until the user chooses one; the first-run overlay blocks until then.
@@ -198,6 +200,8 @@ interface AppState {
   lineHeight: number
   setFontSize: (size: number) => void
   setLineHeight: (height: number) => void
+  terminalFont: TerminalFontId
+  setTerminalFont: (font: TerminalFontId) => void
 
   // Interface scale (whole-window zoom, 1 = 100%)
   uiScale: number
@@ -646,19 +650,25 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     })),
 
   updateBrowserTab: (tabId, browserTabId, patch) =>
-    set((state) => ({
-      tabs: state.tabs.map((t) =>
-        t.id === tabId && t.browser
-          ? {
-              ...t,
-              browser: {
-                ...t.browser,
-                tabs: t.browser.tabs.map((bt) => (bt.id === browserTabId ? { ...bt, ...patch } : bt))
-              }
-            }
-          : t
-      )
-    })),
+    set((state) => {
+      let changed = false
+      const tabs = state.tabs.map((t) => {
+        if (t.id !== tabId || !t.browser) return t
+
+        const browserTabs = t.browser.tabs.map((bt) => {
+          if (bt.id !== browserTabId) return bt
+          const nextUrl = patch.url ?? bt.url
+          const nextTitle = patch.title ?? bt.title
+          if (nextUrl === bt.url && nextTitle === bt.title) return bt
+          changed = true
+          return { ...bt, ...patch }
+        })
+
+        return changed ? { ...t, browser: { ...t.browser, tabs: browserTabs } } : t
+      })
+
+      return changed ? { tabs } : state
+    }),
 
   browserSplit: (() => {
     const stored = Number(localStorage.getItem('browser-split'))
@@ -760,6 +770,15 @@ export const useAppStore = create<AppState>()(subscribeWithSelector((set, get) =
     localStorage.setItem('display-line-height', String(clamped))
     set({ lineHeight: clamped })
     applyDisplaySettings(get().fontSize, clamped)
+  },
+  terminalFont: (() => {
+    const stored = localStorage.getItem('display-terminal-font')
+    return isTerminalFontId(stored) ? stored : DEFAULT_TERMINAL_FONT
+  })(),
+  setTerminalFont: (font) => {
+    localStorage.setItem('display-terminal-font', font)
+    set({ terminalFont: font })
+    void applyTerminalFont(font)
   },
 
   // Interface scale (persisted to localStorage, applied on load in App)

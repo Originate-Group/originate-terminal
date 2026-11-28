@@ -42,6 +42,14 @@ export interface SessionData {
   sidebarExpandedPaths: Record<string, string[]>
 }
 
+export interface ObservationSavePayload {
+  projectRoot: string
+  page: string
+  title: string
+  points: Array<{ x: number; y: number }>
+  viewport: { width: number; height: number }
+}
+
 export interface UpdateInfo {
   version: string
   currentVersion: string
@@ -66,8 +74,6 @@ export interface ElectronAPI {
     dirPath: string,
     showHidden?: boolean
   ) => Promise<{ name: string; path: string; isDirectory: boolean }[]>
-  hasPlanning: (dirPath: string) => Promise<boolean>
-  hasPlanningBatch: (dirPaths: string[]) => Promise<boolean[]>
 
   // Dialogs
   openFolderDialog: (defaultPath?: string) => Promise<string | null>
@@ -93,6 +99,12 @@ export interface ElectronAPI {
 
   // Shell
   openExternal: (url: string) => Promise<void>
+
+  // In-app browser observations
+  onToggleBrowserAnnotation: (callback: () => void) => () => void
+  observationSave: (
+    payload: ObservationSavePayload
+  ) => Promise<{ observationPath: string; latestObservationPath: string }>
   onBrowserOpenUrl: (callback: (url: string, paneId?: string) => void) => () => void
   setZoomFactor: (factor: number) => void
 

@@ -53,10 +53,8 @@ function RootSection({
       }
       const listed = await window.api.listDirectory(root, showHidden)
       const dirs = listed.filter((e) => e.isDirectory)
-      const planningResults = await window.api.hasPlanningBatch(dirs.map((d) => d.path))
-      const withPlanning = dirs.map((d, i) => ({ ...d, hasPlanning: planningResults[i] }))
-      childrenCache.set(root, withPlanning)
-      setEntries(withPlanning)
+      childrenCache.set(root, dirs)
+      setEntries(dirs)
     },
     [root, showHidden]
   )

@@ -1,8 +1,9 @@
 import * as pty from 'node-pty'
 import { BrowserWindow, app, Notification } from 'electron'
 import { execFile } from 'child_process'
-import { mkdirSync, writeFileSync, chmodSync, unlinkSync } from 'fs'
+import { mkdirSync, writeFileSync, chmodSync, unlinkSync, statSync } from 'fs'
 import { createServer, type Server } from 'net'
+import { homedir } from 'os'
 import { join } from 'path'
 
 interface PtyInstance {
@@ -117,6 +118,21 @@ const AGENT_PATTERNS: Array<{ id: string; re: RegExp }> = [
   { id: 'gemini', re: /(^|[\s/])gemini(\s|$)/ },
   { id: 'aider', re: /(^|[\s/])aider(\s|$)/ }
 ]
+
+const AGENT_NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  aider: 'Aider'
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
 
 function getDefaultShell(): string {
   if (process.platform === 'win32') {
@@ -321,17 +337,21 @@ export class PtyManager {
       if (this.openSocketPath) env['ORIGINATE_TERMINAL_SOCKET'] = this.openSocketPath
     }
 
+    // A restored tab's folder may have been moved or deleted since last run;
+    // spawning there throws and leaves a blank pane, so fall back to home
+    const cwdExists = isDirectory(cwd)
+
     const proc = pty.spawn(shell, [], {
       name: 'xterm-256color',
       cols: 80,
       rows: 24,
-      cwd,
+      cwd: cwdExists ? cwd : homedir(),
       env
     })
 
     const instance: PtyInstance = {
       proc,
-      buffer: '',
+      buffer: cwdExists ? '' : `\x1b[2mFolder not found: ${cwd}\r\nOpened your home folder instead.\x1b[0m\r\n`,
       timer: null,
       rollingBuffer: '',
       spawnedAt: Date.now(),
@@ -488,9 +508,12 @@ export class PtyManager {
     if (!this.win.isDestroyed()) {
       this.win.webContents.send('pty:activity', tabId)
       if (Notification.isSupported()) {
+        const agent = this.lastAgents.get(tabId)
         new Notification({
           title: 'Task Complete',
-          body: 'Claude finished in a background tab'
+          body: agent
+            ? `${AGENT_NAMES[agent] ?? agent} finished in a background tab`
+            : 'A background tab finished'
         }).show()
       }
       app.dock?.bounce('informational')

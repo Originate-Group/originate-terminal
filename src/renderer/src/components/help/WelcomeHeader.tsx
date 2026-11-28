@@ -22,7 +22,7 @@ export function WelcomeHeader() {
             Welcome to Originate Terminal
           </h3>
           <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-            Manage all your Claude Code sessions across clients and departments from one organized interface.
+            Run Claude Code and other AI CLIs across all your projects, with tabs, split panes and a browser beside each terminal.
           </p>
         </div>
         <button

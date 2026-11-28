@@ -42,7 +42,7 @@ function WelcomeView() {
               Originate Terminal
             </h2>
             <p className="text-muted-foreground text-sm">
-              Manage Claude Code sessions across clients and departments.
+              Run Claude Code and other AI CLIs across all your projects in one window.
             </p>
           </div>
           <div className="flex items-center justify-center gap-3 text-muted-foreground/60 text-xs flex-wrap">
@@ -489,8 +489,10 @@ function App(): React.JSX.Element {
             // Inactive tabs without a terminal or browser pages need no DOM
             if (!isActive && !hasTerminal && !hasBrowser) return null
             return (
-              // Inactive tabs hide via visibility (not display) so webview
-              // guests keep rendering and never blank out
+              // Keep inactive terminals mounted so their sessions and scrollback
+              // survive tab switches. Browser guests are mounted only for the
+              // active workspace below; restoring every saved guest at startup
+              // can otherwise create hundreds of live webviews.
               <div
                 key={tab.id}
                 className="flex flex-1 min-h-0 overflow-hidden"
@@ -505,7 +507,7 @@ function App(): React.JSX.Element {
                 ) : (
                   <WelcomeView />
                 )}
-                {tab.browser?.open && (
+                {isActive && tab.browser?.open && (
                   <>
                     <BrowserSplitDivider />
                     <div className="shrink-0 min-w-0 h-full" style={{ width: `${browserSplit * 100}%` }}>

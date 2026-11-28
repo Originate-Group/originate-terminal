@@ -10,10 +10,10 @@ if (process.platform !== 'win32') {
   fixPath()
 }
 
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { join } from 'path'
-import { mkdir, readdir, stat, writeFile } from 'fs/promises'
+import { mkdir, readdir, writeFile } from 'fs/promises'
 import { createMainWindow } from './window'
 import { createApplicationMenu } from './menu'
 import { checkClaudeCli } from './cli-check'
@@ -21,6 +21,7 @@ import { PtyManager } from './pty-manager'
 import { SidebarWatcher } from './sidebar-watcher'
 import { SessionStore } from './session-store'
 import { UpdateChecker } from './update-checker'
+import { registerObservationHandlers } from './observation'
 
 let ptyManager: PtyManager | null = null
 let sidebarWatcher: SidebarWatcher | null = null
@@ -42,6 +43,21 @@ process.on('uncaughtException', (error) => {
 
 process.on('unhandledRejection', (reason) => {
   console.error('[main] Unhandled rejection:', reason)
+})
+
+// One instance only: a second copy would overwrite the session file and take
+// over the appopen socket the first copy's shells rely on. Relaunching just
+// focuses the existing window.
+const isPrimaryInstance = app.requestSingleInstanceLock()
+if (!isPrimaryInstance) {
+  app.exit(0)
+}
+
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
 })
 
 // Ensure Web Audio API can play without user gesture (belt-and-suspenders for notification chime)
@@ -75,6 +91,13 @@ app.on('web-contents-created', (_event, contents) => {
 })
 
 app.whenReady().then(async () => {
+  if (!isPrimaryInstance) return
+
+  // Always fetch in-app browser pages and assets fresh while preserving
+  // cookies/login state. This must run before the first webview uses the partition.
+  const inAppBrowserSession = session.fromPartition('persist:inapp-browser', { cache: false })
+  await inAppBrowserSession.clearCache()
+
   win = createMainWindow()
   createApplicationMenu(win)
 
@@ -123,30 +146,6 @@ app.whenReady().then(async () => {
       }
     }
   )
-
-  ipcMain.handle('fs:has-planning', async (_event, dirPath: string) => {
-    try {
-      const planningPath = join(dirPath, '.planning')
-      const s = await stat(planningPath)
-      return s.isDirectory()
-    } catch {
-      return false
-    }
-  })
-
-  ipcMain.handle('fs:has-planning-batch', async (_event, dirPaths: string[]) => {
-    const results = await Promise.all(
-      dirPaths.map(async (dirPath) => {
-        try {
-          const s = await stat(join(dirPath, '.planning'))
-          return s.isDirectory()
-        } catch {
-          return false
-        }
-      })
-    )
-    return results
-  })
 
   ipcMain.handle('dialog:open-folder', async (_event, defaultPath?: string) => {
     const result = await dialog.showOpenDialog(win!, {
@@ -265,6 +264,9 @@ app.whenReady().then(async () => {
   updateChecker.start()
 
   ipcMain.handle('update:check', () => updateChecker?.check())
+
+  // In-app browser observations (live page marker + vector data in project)
+  registerObservationHandlers()
 })
 
 // Clean up all ptys and watchers before quitting

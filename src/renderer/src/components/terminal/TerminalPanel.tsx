@@ -6,6 +6,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { useAppStore, restoredScrollbacks } from '@/stores/app-store'
+import { terminalFontStack, loadTerminalFont } from '@/lib/terminal-fonts'
+import type { TerminalFontId } from '@/lib/terminal-fonts'
 import '@xterm/xterm/css/xterm.css'
 
 interface CachedTerminal {
@@ -44,10 +46,10 @@ function getOrCreateTerminal(paneId: string): CachedTerminal {
   const existing = terminalCache.get(paneId)
   if (existing) return existing
 
-  const { fontSize, lineHeight } = useAppStore.getState()
+  const { fontSize, lineHeight, terminalFont } = useAppStore.getState()
 
   const terminal = new Terminal({
-    fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", Menlo, monospace',
+    fontFamily: terminalFontStack(terminalFont),
     fontSize,
     lineHeight,
     cursorBlink: true,
@@ -103,21 +105,38 @@ function getOrCreateTerminal(paneId: string): CachedTerminal {
   return entry
 }
 
+// Refit only visible terminals; hidden ones refit when shown
+function refitIfVisible(paneId: string, cached: CachedTerminal): void {
+  const el = cached.terminal.element
+  if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
+    cached.fitAddon.fit()
+    const dims = cached.fitAddon.proposeDimensions()
+    if (dims) {
+      window.api.ptyResize(paneId, dims.cols, dims.rows)
+    }
+  }
+}
+
 // Apply display-setting changes to every live terminal without restart.
 // Called by the store's setFontSize/setLineHeight.
 export function applyDisplaySettings(fontSize: number, lineHeight: number): void {
   for (const [paneId, cached] of terminalCache) {
     cached.terminal.options.fontSize = fontSize
     cached.terminal.options.lineHeight = lineHeight
-    // Refit only visible terminals; hidden ones refit when shown
-    const el = cached.terminal.element
-    if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
-      cached.fitAddon.fit()
-      const dims = cached.fitAddon.proposeDimensions()
-      if (dims) {
-        window.api.ptyResize(paneId, dims.cols, dims.rows)
-      }
-    }
+    refitIfVisible(paneId, cached)
+  }
+}
+
+// Called by the store's setTerminalFont. Waits for the font file so xterm
+// doesn't measure and cache the fallback font.
+export async function applyTerminalFont(id: TerminalFontId): Promise<void> {
+  await loadTerminalFont(id)
+  // A newer pick may have landed while this one loaded
+  if (useAppStore.getState().terminalFont !== id) return
+  const fontFamily = terminalFontStack(id)
+  for (const [paneId, cached] of terminalCache) {
+    cached.terminal.options.fontFamily = fontFamily
+    refitIfVisible(paneId, cached)
   }
 }
 

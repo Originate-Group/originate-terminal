@@ -7,11 +7,18 @@ import {
   X,
   Globe,
   ExternalLink,
-  PanelRightClose
+  PanelRightClose,
+  Pencil
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppStore } from '@/stores/app-store'
 import type { Tab } from '@/stores/app-store'
+import {
+  CANCEL_OBSERVATION_SCRIPT,
+  parseObservationMessage,
+  START_OBSERVATION_SCRIPT,
+  type ObservationMessage
+} from './observation'
 
 // Turn address-bar input into a loadable URL: schemes pass through, absolute
 // paths become file://, bare domains get https://, anything else is a search.
@@ -40,11 +47,13 @@ export function BrowserPanel({ tab }: { tab: Tab }) {
   const toggleTabBrowser = useAppStore((s) => s.toggleTabBrowser)
 
   const webviewsRef = useRef(new Map<string, WebviewElement>())
+  const webviewCleanupsRef = useRef(new Map<string, () => void>())
   // src set once per browser tab; navigation happens via loadURL so React
   // re-renders never reset the guest page
   const initialUrlsRef = useRef(new Map<string, string>())
 
   const activeBt = browser?.tabs.find((bt) => bt.id === browser.activeTabId)
+  const activeBrowserTabId = activeBt?.id
 
   // Address bar: mirrors the active tab's URL unless the user is typing
   const [addressValue, setAddressValue] = useState(() => displayUrl(activeBt?.url ?? ''))
@@ -62,29 +71,131 @@ export function BrowserPanel({ tab }: { tab: Tab }) {
     }
   }, [activeBt?.id, activeBt?.url])
 
+  // Observation mode draws inside the guest page. That makes the mark visible
+  // to browser inspection instead of requiring a saved screenshot.
+  const [annotating, setAnnotating] = useState(false)
+  const canAnnotate = !!activeBt && activeBt.url !== 'about:blank'
+
+  const observationMessageRef = useRef<(browserTabId: string, message: ObservationMessage) => void>(
+    () => {}
+  )
+  observationMessageRef.current = (browserTabId, message) => {
+    // Any page can console.log the marker, so only accept one while the user
+    // is actually drawing; otherwise a site could write files into the project
+    if (!annotating) return
+    const state = useAppStore.getState()
+    const currentTab = state.tabs.find((candidate) => candidate.id === tab.id)
+    if (state.activeTabId !== tab.id || currentTab?.browser?.activeTabId !== browserTabId) {
+      return
+    }
+    setAnnotating(false)
+    if (message.type === 'cancelled') return
+
+    void window.api
+      .observationSave({
+        projectRoot: currentTab.sidebarRoot,
+        page: message.page,
+        title: message.title,
+        points: message.points,
+        viewport: message.viewport
+      })
+      .then((result) => {
+        toast.success('Observation marked', {
+          description: `Visible on the page · ${result.latestObservationPath}`
+        })
+      })
+      .catch((err) => {
+        toast.error('Could not record observation', {
+          description: err instanceof Error ? err.message : String(err)
+        })
+      })
+  }
+
+  const startObservation = (): void => {
+    if (!activeBt || !canAnnotate) return
+    const el = webviewsRef.current.get(activeBt.id)
+    if (!el) return
+    setAnnotating(true)
+    el.executeJavaScript(START_OBSERVATION_SCRIPT).catch((err) => {
+      setAnnotating(false)
+      toast.error('Could not start observation mode', {
+        description: err instanceof Error ? err.message : String(err)
+      })
+    })
+  }
+
+  const cancelObservation = (): void => {
+    if (activeBt) {
+      webviewsRef.current
+        .get(activeBt.id)
+        ?.executeJavaScript(CANCEL_OBSERVATION_SCRIPT)
+        .catch(() => {})
+    }
+    setAnnotating(false)
+  }
+
+  const toggleAnnotation = (): void => {
+    if (annotating) cancelObservation()
+    else startObservation()
+  }
+
+  // Do not leave a click-blocking drawing layer behind when switching page
+  // or browser tab. Completed marks are intentionally preserved.
+  useEffect(() => {
+    const browserTabId = activeBt?.id
+    return () => {
+      if (browserTabId) {
+        webviewsRef.current
+          .get(browserTabId)
+          ?.executeJavaScript(CANCEL_OBSERVATION_SCRIPT)
+          .catch(() => {})
+      }
+      setAnnotating(false)
+    }
+  }, [activeBt?.id, activeBt?.url])
+
+  // The application-menu accelerator also fires while a webview has focus.
+  useEffect(() => {
+    return window.api.onToggleBrowserAnnotation(() => {
+      const state = useAppStore.getState()
+      if (state.activeTabId !== tab.id || !canAnnotate) return
+      if (annotating) cancelObservation()
+      else startObservation()
+    })
+  }, [activeBt?.id, annotating, canAnnotate, tab.id])
+
   const wireWebview = useCallback(
     (browserTabId: string, el: WebviewElement | null) => {
       const map = webviewsRef.current
       if (!el) {
+        webviewCleanupsRef.current.get(browserTabId)?.()
+        webviewCleanupsRef.current.delete(browserTabId)
         map.delete(browserTabId)
         return
       }
       if (map.get(browserTabId) === el) return
+
+      // A ref can be replaced without an intermediate null callback. Remove
+      // listeners from the old guest before wiring the replacement.
+      webviewCleanupsRef.current.get(browserTabId)?.()
       map.set(browserTabId, el)
 
-      el.addEventListener('page-title-updated', (e) => {
+      const onTitleUpdated = (e: Event): void => {
         const title = (e as Event & { title: string }).title
         if (title) updateBrowserTab(tab.id, browserTabId, { title })
-      })
+      }
       const onNavigate = (e: Event): void => {
         const url = (e as Event & { url: string }).url
         if (url) updateBrowserTab(tab.id, browserTabId, { url })
       }
-      el.addEventListener('did-navigate', onNavigate)
-      el.addEventListener('did-navigate-in-page', (e) => {
+      const onNavigateInPage = (e: Event): void => {
         if ((e as Event & { isMainFrame: boolean }).isMainFrame) onNavigate(e)
-      })
-      el.addEventListener('did-fail-load', (e) => {
+      }
+      const onConsoleMessage = (e: Event): void => {
+        const message = parseObservationMessage((e as Event & { message: string }).message)
+        if (message) observationMessageRef.current(browserTabId, message)
+      }
+      const onFailLoad = (e: Event): void => {
         const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & {
           errorCode: number
           errorDescription: string
@@ -93,13 +204,57 @@ export function BrowserPanel({ tab }: { tab: Tab }) {
         }
         // -3 = ERR_ABORTED (normal during redirects/cancelled loads)
         if (!isMainFrame || errorCode === -3) return
+
+        // Restored browser tabs all stay mounted so their pages survive tab
+        // switches. A stopped dev server can therefore make several hidden
+        // webviews fail together; only surface the failure the user can see.
+        const state = useAppStore.getState()
+        const currentTab = state.tabs.find((candidate) => candidate.id === tab.id)
+        if (state.activeTabId !== tab.id || currentTab?.browser?.activeTabId !== browserTabId) {
+          return
+        }
+
         toast.error(`Page failed to load: ${errorDescription || errorCode}`, {
-          description: validatedURL
+          description: validatedURL,
+          // Electron can emit the same failure more than once for a single
+          // navigation. Updating one toast keeps the app usable.
+          id: `browser-load-error:${tab.id}:${browserTabId}`
         })
+      }
+
+      el.addEventListener('page-title-updated', onTitleUpdated)
+      el.addEventListener('did-navigate', onNavigate)
+      el.addEventListener('did-navigate-in-page', onNavigateInPage)
+      el.addEventListener('console-message', onConsoleMessage)
+      el.addEventListener('did-fail-load', onFailLoad)
+
+      webviewCleanupsRef.current.set(browserTabId, () => {
+        el.removeEventListener('page-title-updated', onTitleUpdated)
+        el.removeEventListener('did-navigate', onNavigate)
+        el.removeEventListener('did-navigate-in-page', onNavigateInPage)
+        el.removeEventListener('console-message', onConsoleMessage)
+        el.removeEventListener('did-fail-load', onFailLoad)
       })
     },
     [tab.id, updateBrowserTab]
   )
+
+  const setActiveWebviewRef = useCallback(
+    (el: WebviewElement | null) => {
+      if (activeBrowserTabId) wireWebview(activeBrowserTabId, el)
+    },
+    [activeBrowserTabId, wireWebview]
+  )
+
+  // The ref callback normally performs this cleanup. Keep an unmount fallback
+  // so no guest listener can retain the BrowserPanel after a workspace switch.
+  useEffect(() => {
+    return () => {
+      for (const cleanup of webviewCleanupsRef.current.values()) cleanup()
+      webviewCleanupsRef.current.clear()
+      webviewsRef.current.clear()
+    }
+  }, [])
 
   if (!browser?.open) return null
 
@@ -189,6 +344,20 @@ export function BrowserPanel({ tab }: { tab: Tab }) {
         >
           <RotateCw className="size-3.5" />
         </button>
+        <div className="w-px h-4 mx-0.5 bg-border shrink-0" />
+        <button
+          className={`flex items-center justify-center size-6 rounded-sm transition-colors ${
+            annotating
+              ? 'text-accent bg-accent/15'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+          }`}
+          onClick={toggleAnnotation}
+          disabled={!canAnnotate}
+          title="Draw an observation (⌘⌥B)"
+        >
+          <Pencil className="size-3.5" />
+        </button>
+        <div className="w-px h-4 mx-0.5 bg-border shrink-0" />
         <input
           ref={addressRef}
           className="flex-1 min-w-0 h-6 px-2 rounded-sm bg-muted/50 border border-transparent focus:border-accent/50 focus:bg-background outline-none text-xs text-foreground placeholder:text-muted-foreground/60 transition-colors"
@@ -219,25 +388,27 @@ export function BrowserPanel({ tab }: { tab: Tab }) {
         </button>
       </div>
 
-      {/* Webviews: all kept mounted so pages survive tab switches */}
+      {/* Only the active page is mounted. Saved background pages keep their
+          URL/title state without consuming a renderer process. */}
       <div className="relative flex-1 min-h-0">
-        {browser.tabs.map((bt) => {
-          if (!initialUrlsRef.current.has(bt.id)) {
-            initialUrlsRef.current.set(bt.id, bt.url)
+        {activeBt && activeBt.url !== 'about:blank' && (() => {
+          // Refresh the mount URL whenever a previously unmounted browser tab
+          // becomes active, while navigation within a mounted guest continues
+          // through loadURL and did-navigate.
+          if (!webviewsRef.current.has(activeBt.id)) {
+            initialUrlsRef.current.set(activeBt.id, activeBt.url)
           }
-          const isActive = bt.id === browser.activeTabId
           return (
             <webview
-              key={bt.id}
-              ref={(el) => wireWebview(bt.id, el as WebviewElement | null)}
-              src={initialUrlsRef.current.get(bt.id)}
+              key={activeBt.id}
+              ref={setActiveWebviewRef}
+              src={initialUrlsRef.current.get(activeBt.id)}
               partition="persist:inapp-browser"
               allowpopups
               className="absolute inset-0 w-full h-full bg-white"
-              style={isActive ? {} : { visibility: 'hidden', pointerEvents: 'none' }}
             />
           )
-        })}
+        })()}
         {/* Blank tab: dark empty state instead of a white about:blank guest */}
         {(browser.tabs.length === 0 || activeBt?.url === 'about:blank') && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background text-muted-foreground">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, Github, Globe, Star, ShieldCheck, ExternalLink, Terminal, Linkedin, Copy, Check } from 'lucide-react'
+import { BookOpen, Github, Globe, Star, ExternalLink, Terminal, Copy, Check } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface LinkItem {
@@ -16,7 +16,6 @@ const SECTIONS: { title: string; icon: React.ComponentType<{ className?: string 
     items: [
       { icon: Github, label: 'GitHub Repository', description: 'Source code & issues', url: 'https://github.com/Originate-Group/originate-terminal' },
       { icon: Globe, label: 'Originate', description: 'weareoriginate.com', url: 'https://weareoriginate.com' },
-      { icon: Globe, label: 'Quick Links', description: 'links.weareoriginate.com', url: 'https://links.weareoriginate.com' },
     ]
   },
   {
@@ -24,14 +23,6 @@ const SECTIONS: { title: string; icon: React.ComponentType<{ className?: string 
     icon: Star,
     items: [
       { icon: Star, label: 'Leave a Review', description: 'Star us on GitHub', url: 'https://github.com/Originate-Group/originate-terminal/stargazers' },
-      { icon: Linkedin, label: 'Connect on LinkedIn', description: 'Aaron Kennedy', url: 'https://www.linkedin.com/in/aaron-kennedy-167ab825/' },
-    ]
-  },
-  {
-    title: 'Tools',
-    icon: ShieldCheck,
-    items: [
-      { icon: ShieldCheck, label: 'Audit Tool', description: 'weareoriginate.com/audit', url: 'https://weareoriginate.com/audit' },
     ]
   }
 ]
